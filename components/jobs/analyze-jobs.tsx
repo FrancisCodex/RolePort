@@ -3,7 +3,7 @@
 import { Check, ChevronRight, Clock, ListChecks, Loader2, Sparkles, Square, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createContext, use, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { createContext, use, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { AgentPrompt } from "@/components/app/agent-prompt";
 import { evaluateJob } from "@/lib/client/mutations";
 import { evaluateJobsPrompt } from "@/lib/mcp/agent-prompts";
@@ -58,13 +58,19 @@ export function AnalyzeProvider({ children }: { children: ReactNode }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [live, setLive] = useState<Record<string, Live>>({});
   const stopRef = useRef(false);
+  const runningRef = useRef(false);
+
+  // Leaving the page stops the run after the job in progress. Otherwise it kept going unseen, and
+  // coming back offered the same unscored jobs again, so they were evaluated (and billed) twice.
+  useEffect(() => () => void (stopRef.current = true), []);
 
   function toggle(id: string) {
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length >= MAX_PER_RUN ? s : [...s, id]));
   }
 
   async function start(ids: string[]) {
-    if (ids.length === 0) return;
+    if (ids.length === 0 || runningRef.current) return;
+    runningRef.current = true;
     stopRef.current = false;
     setPhase("running");
     setLive(Object.fromEntries(ids.map((id) => [id, { status: "queued" } as Live])));
@@ -87,6 +93,7 @@ export function AnalyzeProvider({ children }: { children: ReactNode }) {
     }
     // Anything still queued was skipped (stopped or gave up).
     setLive((l) => Object.fromEntries(Object.entries(l).filter(([, v]) => v.status !== "queued")));
+    runningRef.current = false;
     setSelected([]);
     setPhase("finished");
     if (done > 0) router.refresh();

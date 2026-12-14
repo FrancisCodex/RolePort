@@ -175,13 +175,24 @@ export function InterviewRoom({ data }: { data: InterviewPageData }) {
     await act("brief", () => prepareBriefing(view.id));
   }
 
+  // One grading run at a time, and none after leaving the page: a second run (a retry while one
+  // was going, or coming back to a report still being graded) graded the same answers twice.
+  const grading = useRef(false);
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => void (left.current = true);
+  }, []);
+
   /** Grade question by question until the report is done; each step is one model call. */
   async function grade() {
+    if (grading.current) return;
+    grading.current = true;
     setBusy("grade");
     setError(null);
     setNeedsSetup(false);
     let current = view;
-    while (current.status === "ended") {
+    while (current.status === "ended" && !left.current) {
       const result = await gradeInterview(current.id);
       if (!result.ok) {
         setError(result.error);
@@ -191,6 +202,7 @@ export function InterviewRoom({ data }: { data: InterviewPageData }) {
       current = result.data;
       setView(current);
     }
+    grading.current = false;
     setBusy(null);
   }
 
