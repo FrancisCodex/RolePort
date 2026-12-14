@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/fields";
 import { Input, Label } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { applyToJob, evaluateJob, followCompany, readPastedJob, savePastedJob } from "@/lib/client/mutations";
+import { useOneAtATime } from "@/lib/client/use-one-at-a-time";
 import { EMPLOYMENT_LABEL, WORK_SETUP_LABEL } from "@/lib/jobs/format";
 import { MAX_PASTE_CHARS, type PasteReview, type PastedJob } from "@/lib/jobs/paste/types";
 import { cn } from "@/lib/utils";
@@ -61,6 +62,7 @@ export function PasteJob({ className }: { className?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<PasteReview | null>(null);
   const [reading, startReading] = useTransition();
+  const once = useOneAtATime();
   const field = useRef<HTMLTextAreaElement>(null);
 
   // The native dialog focuses its first button when it opens (its effect runs before this one); start in the box instead.
@@ -78,13 +80,17 @@ export function PasteJob({ className }: { className?: string }) {
 
   function read(e: React.FormEvent) {
     e.preventDefault();
+    // Ctrl+Enter isn't stopped by the disabled button, so a second press must not read it again.
+    if (reading || once.busy) return;
     if (!input.trim()) return setError("Paste a job link or the job description.");
     setError(null);
-    startReading(async () => {
-      const result = await readPastedJob(input);
-      if (result.ok) setReview(result.data);
-      else setError(result.error);
-    });
+    startReading(() =>
+      once.run(async () => {
+        const result = await readPastedJob(input);
+        if (result.ok) setReview(result.data);
+        else setError(result.error);
+      }),
+    );
   }
 
   return (

@@ -31,6 +31,7 @@ import { Input, Label } from "@/components/ui/input";
 import { SpeechSettings } from "@/components/speech/speech-settings";
 import { Select } from "@/components/ui/select";
 import { importCv, saveProfile, setOnboardingStep } from "@/lib/client/mutations";
+import { useOneAtATime } from "@/lib/client/use-one-at-a-time";
 import { countryName } from "@/lib/geo/countries";
 import { normalizeProfileDates } from "@/lib/profile/dates";
 import type { DesktopJobSpy as DesktopJobSpyView } from "@/lib/desktop/jobspy";
@@ -72,6 +73,7 @@ export function OnboardingFlow({ profile: initial, cvFileName: initialCv, aiEnab
   const [status, setStatus] = useState<Status>(null);
   const [pending, start] = useTransition();
   const [importing, startImport] = useTransition();
+  const once = useOneAtATime();
 
   const update = <K extends keyof ProfileInput>(key: K, value: ProfileInput[K]) => setProfile((p) => ({ ...p, [key]: value }));
 
@@ -106,10 +108,12 @@ export function OnboardingFlow({ profile: initial, cvFileName: initialCv, aiEnab
   }
 
   function onImport(file: File) {
+    // A drop or file pick while one is being read would start a second read.
+    if (importing || once.busy) return;
     setStatus(null);
     const data = new FormData();
     data.set("cv", file);
-    startImport(async () => {
+    startImport(() => once.run(async () => {
       const result = await importCv(data);
       if (!result.ok) return setStatus({ tone: "error", text: result.error });
       setCvFileName(result.data.fileName);
@@ -121,7 +125,7 @@ export function OnboardingFlow({ profile: initial, cvFileName: initialCv, aiEnab
           ? "Read your CV and filled in your profile. Check your skills below."
           : `${result.data.aiError ? `AI couldn't read it (${result.data.aiError}). ` : ""}Found ${found} skill${found === 1 ? "" : "s"} in your CV.`,
       });
-    });
+    }));
   }
 
   const role = profile.desiredRoles[0];
