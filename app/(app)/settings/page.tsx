@@ -7,6 +7,8 @@ import { PageHeader } from "@/components/app/page-header";
 import { getAiConfig, getMySettingsRow } from "@/lib/ai/config";
 import { hasPlanScope, isSignedIn, readAccount } from "@/lib/chatgpt/account";
 import { getMyFollowedCompanies } from "@/lib/companies/data";
+import { desktopJobSpy } from "@/lib/desktop/jobspy";
+import { askForUpdate } from "@/lib/desktop/updates";
 import { jobSpyUrl } from "@/lib/env";
 import { isLite } from "@/lib/mode";
 import { rulesOf } from "@/lib/outreach/rules";
@@ -66,7 +68,8 @@ async function mcpAddress(): Promise<string> {
 async function SettingsContent() {
   const showJobSpy = Boolean(jobSpyUrl);
   const user = await getCurrentUser();
-  const [row, active, reachable, companies, { profile }, mcpUrl, chatgpt] = await Promise.all([
+  const desktop = desktopJobSpy();
+  const [row, active, reachable, companies, { profile }, mcpUrl, chatgpt, appUpdate] = await Promise.all([
     getMySettingsRow(),
     getAiConfig(),
     showJobSpy ? jobSpyReachable() : false,
@@ -74,6 +77,8 @@ async function SettingsContent() {
     getMyProfile(),
     mcpAddress(),
     readAccount(user.id),
+    // Desktop app only (null elsewhere); a slow or missing answer just leaves the section out.
+    askForUpdate("state").catch(() => null),
   ]);
 
   return (
@@ -88,6 +93,8 @@ async function SettingsContent() {
       companies={companies}
       countries={[profile.country, ...profile.targetCountries]}
       jobSpy={showJobSpy ? { enabled: Boolean(row?.jobspyEnabled), reachable } : null}
+      desktopJobSpy={desktop && !showJobSpy ? { jobspy: desktop, enabled: Boolean(row?.jobspyEnabled) } : null}
+      appUpdate={appUpdate}
       profilePrompt={row?.profilePrompt ?? null}
       cvPrompt={row?.cvPrompt ?? null}
       coverLetterPrompt={row?.coverLetterPrompt ?? null}
