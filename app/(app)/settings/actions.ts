@@ -17,6 +17,7 @@ import { deleteFollowedCompany, insertFollowedCompany, insertStarterCompanies, T
 import { resolveCompany } from "@/lib/companies/resolve";
 import { starterKeysSchema } from "@/lib/companies/starters";
 import { getDb } from "@/lib/db";
+import { isDesktop } from "@/lib/desktop/bridge";
 import { desktopJobSpy, downloadJobSpy, jobSpyAddress, removeJobSpy } from "@/lib/desktop/jobspy";
 import { jobSpyUrl } from "@/lib/env";
 import { agentPromptsOn, hashMcpToken, newMcpToken, type McpAccess } from "@/lib/mcp/access";
@@ -108,7 +109,7 @@ const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
  * OpenAI sends the browser back to 127.0.0.1 on this port, which only reaches RolePort from a
  * browser on the computer it runs on.
  */
-export async function startChatGptSignIn(raw: { consent?: boolean } = {}): Promise<Result<{ url: string }>> {
+export async function startChatGptSignIn(raw: { consent?: boolean } = {}): Promise<Result<{ url: string; inBrowser: boolean }>> {
   const user = await getCurrentUser();
   const h = await headers();
   const host = h.get("host") ?? "";
@@ -136,7 +137,8 @@ export async function startChatGptSignIn(raw: { consent?: boolean } = {}): Promi
     consent: Boolean(raw.consent),
   });
   await savePending(user.id, pending);
-  return { ok: true, data: { url } };
+  // The desktop app opens OpenAI's page in the normal browser (desktop/main.mjs), and the result comes back to its window.
+  return { ok: true, data: { url, inBrowser: isDesktop } };
 }
 
 /** Signs out of ChatGPT; `confirmed` is false when OpenAI couldn't be told, so the user can disconnect RolePort in ChatGPT instead. */

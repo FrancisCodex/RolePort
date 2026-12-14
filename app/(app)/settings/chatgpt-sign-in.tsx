@@ -82,7 +82,9 @@ export function ChatGptSignIn({ view, active, savedModel }: { view: ChatGptView;
     run("signin", async () => {
       const result = await startChatGptSignIn({ consent });
       if (!result.ok) return setStatus({ tone: "error", text: result.error });
+      // The desktop app opens this in the normal browser and stays here; the result comes back to this window.
       window.location.assign(result.data.url);
+      if (result.data.inBrowser) setStatus({ tone: "info", text: "Finish signing in in your browser. RolePort comes back here when you're done." });
     });
   }
 

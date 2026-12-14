@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { clearPending, markProblem, readAccount, readPending, saveSignIn } from "@/lib/chatgpt/account";
 import { switchToChatGpt } from "@/lib/chatgpt/models";
 import { exchangeCode, OAuthError, PLAN_SCOPE, verifyIdToken } from "@/lib/chatgpt/oauth";
+import { askDesktop, isDesktop } from "@/lib/desktop/bridge";
 import { isLite } from "@/lib/mode";
 import { getCurrentUser } from "@/lib/session";
 
@@ -10,7 +11,24 @@ import { getCurrentUser } from "@/lib/session";
  * reached at http://127.0.0.1:<port>, so it finds the sign-in in progress in the database rather
  * than a cookie (the user opened RolePort at localhost, a different site to the browser), then
  * sends the browser back to Settings where they started.
+ *
+ * In the desktop app the sign-in happens in the normal browser, so the result opens in the app's
+ * window instead, and the browser tab says to go back to RolePort.
  */
+
+const page = (body: string, status = 200) =>
+  new Response(`<!doctype html><meta charset=utf-8><title>RolePort</title><p style="font:15px system-ui;margin:3rem;max-width:36rem;line-height:1.5">${body}</p>`, {
+    status,
+    headers: { "Content-Type": "text/html; charset=utf-8" },
+  });
+
+const DESKTOP_DONE: Record<string, string> = {
+  welcome: "You're signed in with ChatGPT. Go back to the RolePort app to finish; you can close this tab.",
+  "signed-in": "You're signed in with ChatGPT. Go back to the RolePort app; you can close this tab.",
+  "no-plan": "You're signed in, but using your ChatGPT plan wasn't allowed. Go back to the RolePort app to try again; you can close this tab.",
+  denied: "Sign-in cancelled. Nothing was changed. You can close this tab.",
+  failed: "The sign-in didn't work. Go back to the RolePort app to see why and try again; you can close this tab.",
+};
 
 export async function GET(request: NextRequest) {
   if (isLite) return new Response(null, { status: 404 });
@@ -19,12 +37,18 @@ export async function GET(request: NextRequest) {
   const pending = readPending(await readAccount(user.id));
 
   if (!pending || params.get("state") !== pending.state) {
-    return new Response(
-      "<!doctype html><meta charset=utf-8><title>RolePort</title><p style=\"font:15px system-ui;margin:3rem\">This sign-in has expired or was started somewhere else. Go back to RolePort's Settings and choose <b>Continue with ChatGPT</b> again.</p>",
-      { status: 400, headers: { "Content-Type": "text/html; charset=utf-8" } },
-    );
+    return page("This sign-in has expired or was started somewhere else. Go back to RolePort's Settings and choose <b>Continue with ChatGPT</b> again.", 400);
   }
-  const back = (result: string) => Response.redirect(`${pending.returnTo}/settings?chatgpt=${result}#ai`, 303);
+  const back = async (result: string) => {
+    const settings = `/settings?chatgpt=${result}#ai`;
+    if (!isDesktop) return Response.redirect(`${pending.returnTo}${settings}`, 303);
+    const shown = await askDesktop("window:show", { path: settings }, 5000).then(
+      () => true,
+      () => false,
+    );
+    // If the app couldn't be told, this browser shows Settings instead: the same server, so it still works.
+    return shown ? page(DESKTOP_DONE[result] ?? DESKTOP_DONE.failed) : Response.redirect(`${pending.returnTo}${settings}`, 303);
+  };
 
   if (params.get("error")) {
     await clearPending(user.id);
