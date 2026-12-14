@@ -39,7 +39,11 @@ const moreFeatures = [
     title: "Search anywhere, once",
     body: "Job boards, government job boards, remote-job feeds and the careers pages of companies you follow, with the same opening shown once even when it's on several boards.",
   },
-  { icon: Bot, title: "Bring your own AI", body: "Claude, OpenAI, OpenRouter, Groq, or a free local model through Ollama." },
+  {
+    icon: Bot,
+    title: "Bring your own AI",
+    body: "Claude, OpenAI, OpenRouter, Groq, a free local model through Ollama, or sign in with ChatGPT to use your ChatGPT plan with no API key.",
+  },
   {
     icon: FileText,
     title: "ATS-friendly tailored CV",

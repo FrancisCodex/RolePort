@@ -142,6 +142,7 @@ export function cleanExtractedSections(sections: ExtractedSection[]): ProfileSec
 /** Profile fields read from a CV on the given provider. Runs on the server and in the lite edition's browser. */
 export async function extractProfileFromCv(cvText: string, config: AiConfig, customPrompt: string | null): Promise<Partial<ProfileInput>> {
   const result = await generateStructured({
+    task: "cv-import",
     config,
     system: profileSystemPrompt(customPrompt),
     prompt: `<cv>\n${cvText}\n</cv>`,

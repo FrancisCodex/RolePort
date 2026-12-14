@@ -21,6 +21,7 @@ import { mergeSections, tidySections } from "@/lib/profile/sections";
 import type { Result } from "@/lib/result";
 import { cn } from "@/lib/utils";
 import { importCv, rereadCv, saveProfile } from "@/lib/client/mutations";
+import { useOneAtATime } from "@/lib/client/use-one-at-a-time";
 import { ProfilePromptForm } from "../settings/prompt-form";
 import { SectionEditor } from "./section-editor";
 
@@ -104,6 +105,8 @@ export function ProfileEditor({
   const [status, setStatus] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
   const [saving, startSaving] = useTransition();
   const [importing, startImport] = useTransition();
+  // A file dropped on the card while one is being read would start a second read.
+  const once = useOneAtATime();
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -149,15 +152,17 @@ export function ProfileEditor({
   }
 
   function onImport(file: File) {
+    if (importing || once.busy) return;
     setStatus(null);
     const data = new FormData();
     data.set("cv", file);
-    startImport(async () => applyImport(await importCv(data)));
+    startImport(() => once.run(async () => applyImport(await importCv(data))));
   }
 
   function onReread() {
+    if (importing || once.busy) return;
     setStatus(null);
-    startImport(async () => applyImport(await rereadCv()));
+    startImport(() => once.run(async () => applyImport(await rereadCv())));
   }
 
   function onSave() {

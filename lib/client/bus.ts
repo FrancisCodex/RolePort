@@ -4,7 +4,7 @@
  * Other open tabs hear about it over a BroadcastChannel.
  */
 
-export type Table = "profile" | "job" | "application" | "job_match" | "user_settings" | "document" | "interview_session" | "followed_company";
+export type Table = "profile" | "job" | "application" | "job_match" | "user_settings" | "document" | "interview_session" | "followed_company" | "ai_usage";
 
 type Listener = { tables: Table[]; reload: () => Promise<void> };
 

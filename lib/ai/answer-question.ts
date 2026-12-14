@@ -68,6 +68,7 @@ export function reviewAnswer(
 /** Answer one application question on the given provider. Runs on the server and in the lite edition's browser. */
 export async function answerQuestion(input: AnswerInput & { customPrompt: string | null }, config: AiConfig): Promise<ReturnType<typeof reviewAnswer>> {
   const raw = await generateStructured({
+    task: "answer",
     system: answerSystemPrompt(input.customPrompt),
     prompt: buildAnswerPrompt(input),
     schema: answerSchema,

@@ -230,9 +230,12 @@ function Progress({
                 Open Settings
               </Link>
             ) : (
-              <Button size="sm" variant="secondary" onClick={onRetry}>
-                <RotateCcw /> Try again
-              </Button>
+              // Not while a run is going: that would start a second one over the same answers.
+              !grading && (
+                <Button size="sm" variant="secondary" onClick={onRetry}>
+                  <RotateCcw /> Try again
+                </Button>
+              )
             )}
           </div>
         )}

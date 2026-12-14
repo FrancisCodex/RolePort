@@ -5,6 +5,9 @@ import { Suspense } from "react";
 import { BackToGuide } from "@/components/app/back-to-guide";
 import { PageHeader } from "@/components/app/page-header";
 import { getAiConfig, getMySettingsRow } from "@/lib/ai/config";
+import { aiUsageView, NO_AI_USAGE, readAiUsage } from "@/lib/ai/usage";
+import { getDb } from "@/lib/db";
+import { hasPlanScope, isSignedIn, readAccount } from "@/lib/chatgpt/account";
 import { getMyFollowedCompanies } from "@/lib/companies/data";
 import { desktopJobSpy } from "@/lib/desktop/jobspy";
 import { askForUpdate } from "@/lib/desktop/updates";
@@ -14,6 +17,7 @@ import { rulesOf } from "@/lib/outreach/rules";
 import { getMyProfile } from "@/lib/profile/data";
 import { maskSecret } from "@/lib/secret-hint";
 import { decryptSecret } from "@/lib/secrets";
+import { getCurrentUser } from "@/lib/session";
 import { LiteSettings } from "./lite-settings";
 import { SettingsView } from "./settings-view";
 import { aiSettingsView } from "./view";
@@ -65,27 +69,39 @@ async function mcpAddress(): Promise<string> {
 
 async function SettingsContent() {
   const showJobSpy = Boolean(jobSpyUrl);
+  const user = await getCurrentUser();
   const desktop = desktopJobSpy();
-  const [row, active, reachable, companies, { profile }, mcpUrl, appUpdate] = await Promise.all([
+  const [row, active, reachable, companies, { profile }, mcpUrl, chatgpt, appUpdate, usage] = await Promise.all([
     getMySettingsRow(),
     getAiConfig(),
     showJobSpy ? jobSpyReachable() : false,
     getMyFollowedCompanies(),
     getMyProfile(),
     mcpAddress(),
+    readAccount(user.id),
     // Desktop app only (null elsewhere); a slow or missing answer just leaves the section out.
     askForUpdate("state").catch(() => null),
+    // A summary that can't be read leaves the usage block out rather than failing Settings.
+    getDb()
+      .then((db) => readAiUsage(db, user.id))
+      .catch((error) => (console.warn("[settings] couldn't read AI usage", error), NO_AI_USAGE)),
   ]);
 
   return (
     <SettingsView
-      ai={aiSettingsView(row, decryptSecret, active)}
+      ai={aiSettingsView(row, decryptSecret, active, {
+        signedIn: isSignedIn(chatgpt),
+        email: chatgpt?.email ?? null,
+        planEnabled: hasPlanScope(chatgpt),
+        problem: chatgpt?.problem ?? null,
+      })}
       rapidApiKeyHint={maskSecret(decryptSecret(row?.rapidApiKeyEnc))}
       companies={companies}
       countries={[profile.country, ...profile.targetCountries]}
       jobSpy={showJobSpy ? { enabled: Boolean(row?.jobspyEnabled), reachable } : null}
       desktopJobSpy={desktop && !showJobSpy ? { jobspy: desktop, enabled: Boolean(row?.jobspyEnabled) } : null}
       appUpdate={appUpdate}
+      aiUsage={aiUsageView(usage, active, row?.aiDailyLimit ?? null)}
       profilePrompt={row?.profilePrompt ?? null}
       cvPrompt={row?.cvPrompt ?? null}
       coverLetterPrompt={row?.coverLetterPrompt ?? null}

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type * as schema from "@/lib/db/schema";
 import { AI_PRESET_IDS, AI_PRESETS } from "./presets";
+import type { AiRequestCheck, AiUsageRecorder } from "./usage";
 
 /*
  * AI provider settings without storage or secrets handling, shared by the server
@@ -9,7 +10,12 @@ import { AI_PRESET_IDS, AI_PRESETS } from "./presets";
 
 export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
 
-export type AiConfig =
+/**
+ * `onUsage`, when set, hears about each finished request to a hosted provider (lib/ai/usage.ts),
+ * and `beforeRequest` can stop one before it's sent (the daily limit). The saved config has them;
+ * "Test connection" and the AI agent don't, so those aren't counted or limited.
+ */
+export type AiConfig = (
   | { provider: "anthropic"; apiKey: string; model: string; source: "settings" | "env" }
   | {
       provider: "openai_compatible";
@@ -20,7 +26,15 @@ export type AiConfig =
       reasoningEffort: string | null;
       source: "settings" | "env";
     }
-  | AgentConfig;
+  | ChatGptConfig
+  | AgentConfig
+) & { onUsage?: AiUsageRecorder; beforeRequest?: AiRequestCheck };
+
+/**
+ * The user's ChatGPT plan (Sign in with ChatGPT, lib/chatgpt), self-hosted only. `accessToken`
+ * returns a fresh token, renewing it when needed, so the config never holds an expired one.
+ */
+export type ChatGptConfig = { provider: "chatgpt"; model: string; accessToken: () => Promise<string>; source: "settings" };
 
 /**
  * The user's own AI agent writes instead of a provider (lib/mcp). Without `answer`, a model call
@@ -57,6 +71,7 @@ export function aiConfigFromRow(row: UserSettingsRow | null, readSecret: (stored
 export function describeAiConfig(config: AiConfig): string {
   if (config.provider === "anthropic") return `Claude · ${config.model}`;
   if (config.provider === "agent") return config.model;
+  if (config.provider === "chatgpt") return `ChatGPT plan · ${config.model}`;
   const host = (() => {
     try {
       return new URL(config.baseUrl).host;

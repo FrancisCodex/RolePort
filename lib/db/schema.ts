@@ -396,7 +396,59 @@ export const followedCompany = pgTable(
   (t) => [uniqueIndex("followed_company_user_board_idx").on(t.userId, t.ats, t.slug)],
 );
 
-export const aiProvider = pgEnum("ai_provider", ["anthropic", "openai_compatible"]);
+export const aiProvider = pgEnum("ai_provider", ["anthropic", "openai_compatible", "chatgpt"]);
+
+/**
+ * Sign in with ChatGPT (lib/chatgpt): the user's ChatGPT plan as RolePort's AI, self-hosted only.
+ * One row per user. `hostId` and `clientId` outlive signing out, so signing in again reuses
+ * them; the tokens (encrypted with lib/secrets.ts) are cleared on sign-out.
+ */
+export const chatgptAccount = pgTable("chatgpt_account", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  /** This install's ext_agent_host_id ("urn:uuid:…"), made once. */
+  hostId: text("host_id").notNull(),
+  /** The client ID OpenAI issued on the first sign-in ("oaiapp_…"). */
+  clientId: text("client_id"),
+  email: text("email"),
+  /** The ID token's verified `sub`. */
+  subject: text("subject"),
+  idTokenEnc: text("id_token_enc"),
+  accessTokenEnc: text("access_token_enc"),
+  refreshTokenEnc: text("refresh_token_enc"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  scopes: text("scopes"),
+  /** A sign-in in progress (state, nonce, PKCE verifier…), encrypted; cleared by the callback. */
+  pendingEnc: text("pending_enc"),
+  /** Why the last sign-in or refresh stopped working, shown in Settings until the next sign-in. */
+  problem: text("problem"),
+  ...timestamps,
+});
+
+/**
+ * One row per finished AI request to a hosted provider (lib/ai/usage.ts), for Settings → AI
+ * provider's usage summary. Local models aren't recorded. Kept for 90 days. Token counts are
+ * null when the provider doesn't report them.
+ */
+export const aiUsage = pgTable(
+  "ai_usage",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** What it was for: "evaluate", "tailor-cv", … (AiTask). */
+    task: text("task").notNull(),
+    /** "anthropic", "chatgpt", or the OpenAI-compatible server's host (api.openai.com, openrouter.ai…). */
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("ai_usage_user_time_idx").on(t.userId, t.createdAt)],
+);
 
 /** Per-user settings. Secrets are encrypted with lib/secrets.ts and never sent to the browser. */
 export const userSettings = pgTable("user_settings", {
@@ -428,6 +480,11 @@ export const userSettings = pgTable("user_settings", {
   emailPrompt: text("email_prompt"),
   /** When follow-ups come due, or null for the defaults (lib/outreach/rules.ts). */
   followUpRules: jsonb("follow_up_rules").$type<Partial<Record<string, number | null>>>(),
+  /**
+   * The most requests to a hosted AI provider in 24 hours (lib/ai/usage.ts): null for the default,
+   * 0 for no limit. Guards against a bug or a looping agent spending the user's credit or plan.
+   */
+  aiDailyLimit: integer("ai_daily_limit"),
   /** What AI agents may do through the MCP server (lib/mcp): "read", "write", or null when it's off. */
   mcpAccess: text("mcp_access").$type<"read" | "write">(),
   /** SHA-256 of the MCP token; the token itself is only shown once. */

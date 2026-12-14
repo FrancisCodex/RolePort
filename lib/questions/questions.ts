@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { answerSystemPrompt } from "@/lib/ai/answer-prompt";
 import { answerQuestion, buildAnswerPrompt } from "@/lib/ai/answer-question";
 import { describeAiConfig, type AiConfig } from "@/lib/ai/settings";
+import { onePerItem } from "@/lib/ai/one-per-item";
 import * as schema from "@/lib/db/schema";
 import type { AnyDb } from "@/lib/db/types";
 import { readAppDocument, writeAppDocument } from "@/lib/documents/queries";
@@ -66,7 +67,11 @@ export async function saveQuestionList(db: AnyDb, user: User, applicationId: str
 }
 
 /** Answer one saved question from the profile, save the answer, and return the updated item. */
-export async function draftQuestionAnswer(db: AnyDb, user: User, applicationId: string, questionId: string, config: AiConfig): Promise<QuestionItem> {
+export function draftQuestionAnswer(db: AnyDb, user: User, applicationId: string, questionId: string, config: AiConfig): Promise<QuestionItem> {
+  return onePerItem(`answer:${user.id}:${applicationId}:${questionId}`, () => draftAnswer(db, user, applicationId, questionId, config));
+}
+
+async function draftAnswer(db: AnyDb, user: User, applicationId: string, questionId: string, config: AiConfig): Promise<QuestionItem> {
   const application = await readApplication(db, user.id, applicationId);
   if (!application) throw new Error("Application not found.");
   const target = (await readItems(db, user.id, applicationId)).find((i) => i.id === questionId);

@@ -317,6 +317,7 @@ export async function evaluateJobFit(
   config: AiConfig,
 ): Promise<FitEvaluation> {
   const raw = await generateStructured({
+    task: "evaluate",
     system: SYSTEM,
     prompt: buildEvaluationPrompt(input),
     schema: fitEvaluationSchema,

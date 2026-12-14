@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/app/empty-state";
 import { buttonVariants } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/dialog";
 import { draftEmail, markEmailSent, saveOutreach, unmarkEmailSent } from "@/lib/client/mutations";
+import { useOneAtATime } from "@/lib/client/use-one-at-a-time";
 import { dueLabel, followUpLabel, nextFollowUp } from "@/lib/outreach/rules";
 import { CLOSING_STATUS, defaultSubject, EMAIL_KINDS, type EmailDraft, type EmailKind, type EmailReason, type OutreachEdit, type SentEntry } from "@/lib/outreach/types";
 import { blankDraft, reasonOf, type OutreachPageData } from "@/lib/outreach/view";
@@ -64,6 +65,8 @@ export function EmailsWorkspace({ data: initial }: { data: OutreachPageData }) {
   const [savedJson, setSavedJson] = useState(() => JSON.stringify(editOf(initial)));
   const dirty = JSON.stringify(edit) !== savedJson;
   const [drafting, setDrafting] = useState<EmailKind | null>(null);
+  // Saving runs before drafting starts, so a second click in that gap would write two drafts.
+  const once = useOneAtATime();
   const [aiError, setAiError] = useState<{ text: string; needsSetup?: boolean } | null>(null);
   const [marking, setMarking] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
@@ -137,7 +140,11 @@ export function EmailsWorkspace({ data: initial }: { data: OutreachPageData }) {
     setSavedJson(JSON.stringify(value));
   }
 
-  async function write() {
+  function write() {
+    return once.run(writeDraft);
+  }
+
+  async function writeDraft() {
     if (!kind || !draft) return;
     if (draft.body.trim() && !(await confirm({ title: "Write a new draft?", body: "It replaces this message, including your edits.", confirmLabel: "Write a new draft" }))) return;
     // The model reads the saved recipient, dates and "what came up", so save those first.

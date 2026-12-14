@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fixture, mockFetch } from "@/test/mock-fetch";
 import { freehireSource } from "./freehire";
 import { jobicySource } from "./jobicy";
@@ -6,7 +6,12 @@ import { jobicySource } from "./jobicy";
 // Each source is tested against a saved sample response, never the live board.
 
 describe("jobicy", () => {
+  afterEach(() => vi.useRealTimers());
+
   it("maps postings and drops ones older than the date filter", async () => {
+    // The sample's postings are dated: judge "the past 30 days" from a fixed day, not today.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-25T00:00:00Z"));
     const { calls } = mockFetch({ body: fixture(import.meta.url, "jobicy-search.json") });
     const jobs = await jobicySource.search({ query: "React", country: "PH", postedWithinDays: 30 }, ctx);
 

@@ -196,6 +196,7 @@ async function handleServerMessage(message) {
     else if (type === "update:later") reply({ ok: true, data: remindLater() });
     else if (type === "update:skip") reply({ ok: true, data: skipVersion() });
     else if (type === "update:auto-check") reply({ ok: true, data: setAutoCheck(Boolean(message.on)) });
+    else if (type === "window:show") reply({ ok: true, data: showPage(String(message.path)) });
     else if (type === "update:install") {
       if (updateState().status !== "ready") throw new Error("There's no downloaded update to install yet.");
       // Answer first: installing stops the server that's waiting for this reply.
@@ -208,6 +209,20 @@ async function handleServerMessage(message) {
   }
 }
 
+/**
+ * Opens one of RolePort's own pages in the window and brings it to the front: a sign-in that
+ * finished in the normal browser (Sign in with ChatGPT) lands back here, not in that browser.
+ */
+function showPage(pagePath) {
+  if (!pagePath.startsWith("/") || pagePath.startsWith("//")) throw new Error("Not a RolePort page.");
+  if (!win) createWindow();
+  void win?.loadURL(`${origin}${pagePath}`);
+  if (win?.isMinimized()) win.restore();
+  win?.show();
+  win?.focus();
+  return true;
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1320,
@@ -217,7 +232,16 @@ function createWindow() {
     title: "RolePort",
     show: false,
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: {
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      // Chromium pauses a window it thinks nobody sees (minimized, behind others, or opened by the
+      // updater while the installer had the screen). Pages finish loading on the next painted frame,
+      // so a page that loaded then stayed half-loaded: it scrolled, but no button or link worked
+      // until RolePort was restarted. RolePort is one window: keep it running.
+      backgroundThrottling: false,
+    },
   });
   win.once("ready-to-show", () => win?.show());
   win.on("closed", () => (win = null));

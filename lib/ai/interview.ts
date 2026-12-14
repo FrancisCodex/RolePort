@@ -146,6 +146,7 @@ export async function planInterview(
   config: AiConfig,
 ): Promise<PlannedQuestion[]> {
   const raw = await generateStructured({
+    task: "interview",
     system: planSystemPrompt(input.focus, input.count, input.style, input.drill, input.panel),
     prompt: buildPlanPrompt(input.context, input.role, input.company, input.cvText, input.count),
     schema: planSchema,
@@ -217,6 +218,7 @@ export async function decideTurn(
   config: AiConfig,
 ): Promise<{ followUp: string | null; acknowledgement: string }> {
   const raw = await generateStructured({
+    task: "interview",
     system: interviewerSystemPrompt(input.customPrompt, input.style),
     prompt: buildTurnPrompt(input),
     schema: turnSchema,
@@ -268,7 +270,7 @@ export function buildGradePrompt(input: { role: string; company: string | null; 
 }
 
 export async function gradeAnswer(input: Parameters<typeof buildGradePrompt>[0], config: AiConfig): Promise<AnswerGrade> {
-  const raw = await generateStructured({ system: GRADE_SYSTEM_PROMPT, prompt: buildGradePrompt(input), schema: answerGradeSchema, effort: "medium", limits: REVIEW_LIMITS, config });
+  const raw = await generateStructured({ task: "interview", system: GRADE_SYSTEM_PROMPT, prompt: buildGradePrompt(input), schema: answerGradeSchema, effort: "medium", limits: REVIEW_LIMITS, config });
   return {
     scores: raw.scores,
     summary: wholeSentences(tidy(raw.summary)).slice(0, 400),
@@ -450,6 +452,7 @@ export function reviewRefined(raw: z.infer<typeof refineSchema>, input: { exchan
 
 export async function checkClaims(input: CoachInput, config: AiConfig): Promise<ConsistencyFlag[]> {
   const raw = await generateStructured({
+    task: "interview",
     system: CLAIMS_SYSTEM_PROMPT,
     prompt: buildClaimsPrompt(input, coachBudget(config)),
     schema: claimsSchema,
@@ -462,6 +465,7 @@ export async function checkClaims(input: CoachInput, config: AiConfig): Promise<
 
 export async function refineAnswer(input: CoachInput & { flags: ConsistencyFlag[] }, config: AiConfig): Promise<RefinedAnswer | null> {
   const raw = await generateStructured({
+    task: "interview",
     system: REFINE_SYSTEM_PROMPT,
     prompt: buildRefinePrompt(input, coachBudget(config)),
     schema: refineSchema,
@@ -504,7 +508,7 @@ export async function prepareBriefing(
   input: Parameters<typeof buildBriefingPrompt>[0] & { roles: string[] },
   config: AiConfig,
 ): Promise<Omit<InterviewBriefing, "model" | "at">> {
-  const raw = await generateStructured({ system: BRIEFING_SYSTEM_PROMPT, prompt: buildBriefingPrompt(input), schema: briefingSchema, effort: "medium", limits: { text: 500, list: 5 }, config });
+  const raw = await generateStructured({ task: "interview", system: BRIEFING_SYSTEM_PROMPT, prompt: buildBriefingPrompt(input), schema: briefingSchema, effort: "medium", limits: { text: 500, list: 5 }, config });
   return {
     roleSummary: wholeSentences(tidy(raw.roleSummary)).slice(0, 600),
     mustHaves: tidyList(raw.mustHaves, 5),
@@ -570,7 +574,7 @@ export function buildSummaryPrompt(input: {
 }
 
 export async function summarizeInterview(input: Parameters<typeof buildSummaryPrompt>[0], config: AiConfig): Promise<InterviewSummary> {
-  const raw = await generateStructured({ system: SUMMARY_SYSTEM_PROMPT, prompt: buildSummaryPrompt(input), schema: summarySchema, effort: "low", limits: REVIEW_LIMITS, config });
+  const raw = await generateStructured({ task: "interview", system: SUMMARY_SYSTEM_PROMPT, prompt: buildSummaryPrompt(input), schema: summarySchema, effort: "low", limits: REVIEW_LIMITS, config });
   return {
     headline: wholeSentences(tidy(raw.headline)).slice(0, 400),
     strengths: tidyList(raw.strengths, 3),

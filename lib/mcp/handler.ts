@@ -9,6 +9,7 @@ import { clientAddress, createRateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
 import { readSettings } from "@/lib/settings/queries";
 import { authorizeMcp } from "./access";
+import { agentAiConfig } from "./ai-limit";
 import { createMcpServer } from "./server";
 import type { McpContext } from "./tool";
 
@@ -32,7 +33,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
   const ctx: McpContext = {
     db,
     user,
-    ai: async () => aiConfigFor(row),
+    ai: async () => agentAiConfig(aiConfigFor(row), user.id),
     writer: row?.mcpWriter ?? "auto",
     usage: row?.mcpUsage ?? "balanced",
     search: async (params, companies) => {

@@ -98,6 +98,7 @@ export async function writeEmail(
   config: AiConfig,
 ): Promise<ReturnType<typeof composeEmail>> {
   const raw = await generateStructured({
+    task: "email",
     system: emailSystemPrompt(input.customPrompt),
     prompt: buildEmailPrompt(input),
     schema: emailSchema,

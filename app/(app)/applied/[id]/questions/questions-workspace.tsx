@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/fields";
 import { answerApplicationQuestion, saveQuestions } from "@/lib/client/mutations";
+import { useOneAtATime } from "@/lib/client/use-one-at-a-time";
 import { wordCount } from "@/lib/letter/types";
 import { MAX_ANSWER, MAX_QUESTION, MAX_QUESTIONS, type QuestionItem, type QuestionsData } from "@/lib/questions/types";
 
@@ -28,6 +29,8 @@ export function QuestionsWorkspace({ data }: { data: QuestionsData }) {
   const [copied, setCopied] = useState<string | null>(null);
   // The latest list, for saves that follow an await (state in the closure would be stale).
   const latest = useRef(items);
+  // One answering run at a time: Ctrl+Enter in the add box isn't stopped by the disabled button.
+  const once = useOneAtATime();
 
   const canAi = data.aiEnabled;
   const unanswered = items.filter((i) => !i.answer.trim());
@@ -55,18 +58,20 @@ export function QuestionsWorkspace({ data }: { data: QuestionsData }) {
     return true;
   }
 
-  async function run(ids: string[], key: string) {
-    setWorking(key);
-    setError(null);
-    setNeedsSetup(false);
-    // One after the other: a local model handles one request at a time anyway.
-    for (const id of ids) if (!(await answer(id))) break;
-    setWorking(null);
+  function run(ids: string[], key: string) {
+    return once.run(async () => {
+      setWorking(key);
+      setError(null);
+      setNeedsSetup(false);
+      // One after the other: a local model handles one request at a time anyway.
+      for (const id of ids) if (!(await answer(id))) break;
+      setWorking(null);
+    });
   }
 
   async function add() {
     const question = draft.trim();
-    if (!question) return;
+    if (!question || once.busy) return;
     if (items.length >= MAX_QUESTIONS) return setError(`Keep it to ${MAX_QUESTIONS} questions per application.`);
     const item: QuestionItem = { id: crypto.randomUUID(), question, answer: "", draft: null };
     setDraft("");

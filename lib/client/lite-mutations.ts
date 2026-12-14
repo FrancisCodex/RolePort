@@ -20,6 +20,7 @@ import {
   type AiSettingsInput,
 } from "@/lib/ai/settings";
 import { AiUnavailableError, generateStructured, listModels } from "@/lib/ai/structured";
+import { aiDailyLimitSchema, AiLimitError, dailyLimitCheck, dailyLimitOf, recordAiUsage } from "@/lib/ai/usage";
 import { MAX_CV_PROMPT } from "@/lib/ai/cv-prompt";
 import { MAX_ANSWER_PROMPT } from "@/lib/ai/answer-prompt";
 import { MAX_INTERVIEWER_PROMPT } from "@/lib/ai/interview-prompt";
@@ -88,7 +89,18 @@ import { requestPersistence } from "./storage";
  */
 
 async function savedAiConfig(db: BrowserDb): Promise<AiConfig | null> {
-  return aiConfigFromRow(await readSettings(db, LOCAL_USER.id), readKey);
+  const row = await readSettings(db, LOCAL_USER.id);
+  const config = aiConfigFromRow(row, readKey);
+  // Each hosted request is saved for the usage summary in Settings, and stopped at the daily limit (lib/ai/usage.ts).
+  return config && {
+    ...config,
+    beforeRequest: dailyLimitCheck(async () => db, LOCAL_USER.id, dailyLimitOf(row?.aiDailyLimit)),
+    onUsage: (entry) => {
+      void recordAiUsage(db, LOCAL_USER.id, entry)
+        .then(() => invalidate("ai_usage"))
+        .catch((error) => console.warn("[lite] couldn't save AI usage", error));
+    },
+  };
 }
 
 /** Like the server's messages, plus why a model server on this computer couldn't be reached. */
@@ -202,6 +214,8 @@ export async function evaluateJob(jobId: string): Promise<EvaluateResult> {
     await invalidate("job_match");
     return { ok: true, score: match.overallScore, veto: vetoReason(match) };
   } catch (error) {
+    // At the daily limit: point to Settings, and stop a batch run instead of trying the next job.
+    if (error instanceof AiLimitError) return { ok: false, error: error.message, needsSetup: true };
     console.error("[evaluate] failed", error);
     const baseUrl = config.provider === "openai_compatible" ? config.baseUrl : null;
     if (isUnreachable(error) && baseUrl && isLocalUrl(baseUrl)) return { ok: false, error: await explainLocalFailure(baseUrl) };
@@ -663,6 +677,14 @@ export async function importData(formData: FormData): Promise<Result<ImportSumma
   } catch (error) {
     return { ok: false, error: importErrorMessage(error) };
   }
+}
+
+export async function saveAiDailyLimit(raw: { limit: number }): Promise<Result> {
+  const input = aiDailyLimitSchema.safeParse(raw.limit);
+  if (!input.success) return { ok: false, error: input.error.issues[0]?.message ?? "Invalid limit." };
+  await writeSettings(await getBrowserDb(), LOCAL_USER.id, { aiDailyLimit: input.data });
+  await invalidate("user_settings");
+  return { ok: true, data: undefined };
 }
 
 /** Lite: JobSpy runs on the user's computer and the browser calls it (lib/client/lite-jobspy.ts). */

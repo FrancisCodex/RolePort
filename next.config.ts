@@ -16,6 +16,10 @@ const nextConfig: NextConfig = {
         outputFileTracingExcludes: { "/*": ["desktop/**/*", "services/**/*", "test/**/*"] },
       }
     : {}),
+  // `next dev` only serves its development files to pages opened at localhost. Sign in with ChatGPT
+  // has to be opened at 127.0.0.1 (OpenAI only returns to that address), so allow it too; without
+  // this the page shows but no button works. Development only.
+  allowedDevOrigins: ["127.0.0.1"],
   // PGlite ships WebAssembly + data files that must load from node_modules at runtime.
   serverExternalPackages: ["@electric-sql/pglite"],
   /* config options here */

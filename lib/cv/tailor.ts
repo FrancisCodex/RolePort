@@ -1,5 +1,6 @@
 import { buildTailorPrompt, cvSystemPrompt, tailorCv } from "@/lib/ai/tailor-cv";
 import { describeAiConfig, type AiConfig } from "@/lib/ai/settings";
+import { onePerItem } from "@/lib/ai/one-per-item";
 import type { AnyDb } from "@/lib/db/types";
 import { readApplication } from "@/lib/jobs/applications";
 import { evaluationJobOf } from "@/lib/jobs/fit-evaluation";
@@ -69,7 +70,16 @@ export const cvTitle = (role: string, company: string) => `CV for ${role} at ${c
  * Tailor the application's CV to its posting and save it. Starts from the profile each time
  * (so new profile facts come through) but keeps the contact lines and paper size the user set.
  */
-export async function tailorApplicationCv(
+export function tailorApplicationCv(
+  db: AnyDb,
+  user: { id: string; name: string },
+  applicationId: string,
+  config: AiConfig,
+): Promise<{ content: CvContent; tailoring: CvTailoring }> {
+  return onePerItem(`tailor-cv:${user.id}:${applicationId}`, () => tailor(db, user, applicationId, config));
+}
+
+async function tailor(
   db: AnyDb,
   user: { id: string; name: string },
   applicationId: string,

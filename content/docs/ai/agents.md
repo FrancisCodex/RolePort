@@ -198,6 +198,8 @@ RolePort can't pick your agent's model or effort level: your agent app does. The
 - **Codex:** pick the model and its reasoning effort with `/model`.
 - **Cursor:** pick the model in the chat panel.
 
+When RolePort writes with your own AI provider for an agent, agents can ask for 20 answers a minute, and [the daily limit](/docs/ai/providers) applies, so an agent stuck in a loop can't use up your credit.
+
 In Settings, **When the agent writes** tells the agent how much to spend: **Keep usage low** (one pass, no extended thinking, short text), **Balanced** or **Best quality**. Each brief also says how big the task is (about how many tokens it sends) and how much effort RolePort itself would use for it. Agents usually follow this, but your agent app's model setting is what counts.
 
 ## What stays the same

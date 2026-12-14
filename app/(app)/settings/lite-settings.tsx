@@ -8,7 +8,7 @@ export function LiteSettings() {
   return (
     <LiteData
       load={(q) => q.loadSettings()}
-      tables={["user_settings", "followed_company", "profile"]}
+      tables={["user_settings", "followed_company", "profile", "ai_usage"]}
       fallback={<div className="h-96 animate-pulse rounded-xl bg-surface-3" />}
     >
       {({ jobspyEnabled, ...data }) => (

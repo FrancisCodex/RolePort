@@ -3,7 +3,9 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { isLite } from "@/lib/mode";
 import { isLocalUrl } from "./local-server";
-import type { AgentConfig, AiConfig } from "./settings";
+import { chatGptErrorMessage, ResponsesError, streamResponse } from "./responses-stream";
+import type { AgentConfig, AiConfig, ChatGptConfig } from "./settings";
+import { type AiTask, usageProvider } from "./usage";
 
 /*
  * Structured model calls on any provider, given its config. Runs on the server
@@ -30,13 +32,47 @@ export type StructuredRequest<Schema extends z.ZodType> = {
    */
   limits?: { text: number; list: number; fields?: Record<string, number> };
   config: AiConfig;
+  /** What the request is for, in the usage summary (lib/ai/usage.ts). */
+  task?: AiTask;
 };
+
+/** Tokens a request used over all its attempts, when the provider reports them. */
+type Tally = { input: number | null; output: number | null };
+
+function addTokens(tally: Tally, input: number | null | undefined, output: number | null | undefined) {
+  if (typeof input === "number") tally.input = (tally.input ?? 0) + input;
+  if (typeof output === "number") tally.output = (tally.output ?? 0) + output;
+}
 
 /** One model call that returns JSON validated against `schema`, on the given provider. */
 export async function generateStructured<Schema extends z.ZodType>(req: StructuredRequest<Schema>): Promise<z.infer<Schema>> {
   const { config } = req;
   if (config.provider === "agent") return agentStructured(config, req);
-  return config.provider === "anthropic" ? anthropicStructured(config, req) : openAiCompatibleStructured(config, req);
+  const hosted = !isLocalModel(config);
+  // The daily limit (lib/ai/usage.ts): checked before anything is sent, so a stopped request costs nothing.
+  if (hosted && config.beforeRequest) await config.beforeRequest();
+  const tally: Tally = { input: null, output: null };
+  const result =
+    config.provider === "chatgpt"
+      ? await chatGptStructured(config, req, tally)
+      : config.provider === "anthropic"
+        ? await anthropicStructured(config, req, tally)
+        : await openAiCompatibleStructured(config, req, tally);
+  // Count hosted requests only: local models cost nothing. Counting never fails the request.
+  if (config.onUsage && hosted) {
+    try {
+      config.onUsage({
+        task: req.task ?? "other",
+        provider: usageProvider(config),
+        model: config.model,
+        inputTokens: tally.input,
+        outputTokens: tally.output,
+      });
+    } catch (error) {
+      console.warn("[ai] couldn't record usage", error);
+    }
+  }
+  return result;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -73,8 +109,15 @@ function agentStructured<Schema extends z.ZodType>(config: AgentConfig, { system
   return parsed.data;
 }
 
-// The Anthropic SDK refuses to run in a browser unless told to; the lite edition calls it with the user's own key.
-const anthropic = (apiKey: string) => new Anthropic({ apiKey, dangerouslyAllowBrowser: isLite });
+/*
+ * The Anthropic SDK refuses to run in a browser unless told to; the lite edition calls it with the
+ * user's own key. The SDK retries twice by default (on 429, 5xx and timeouts) and waits up to
+ * 10 minutes: each retry is a new, billed answer the user never sees, so allow one, sooner.
+ */
+const ANTHROPIC_MAX_RETRIES = 1;
+const ANTHROPIC_TIMEOUT_MS = 5 * 60_000;
+const anthropic = (apiKey: string) =>
+  new Anthropic({ apiKey, dangerouslyAllowBrowser: isLite, maxRetries: ANTHROPIC_MAX_RETRIES, timeout: ANTHROPIC_TIMEOUT_MS });
 
 /* -------------------------------------------------------------------------- */
 /* Anthropic (Claude)                                                         */
@@ -86,6 +129,7 @@ const SUPPORTS_EFFORT = /^claude-(opus|sonnet-5|fable|haiku-5|mythos)/;
 async function anthropicStructured<Schema extends z.ZodType>(
   config: Extract<AiConfig, { provider: "anthropic" }>,
   { system, prompt, schema, effort = "medium" }: StructuredRequest<Schema>,
+  tally: Tally,
 ): Promise<z.infer<Schema>> {
   const client = anthropic(config.apiKey);
   const response = await client.beta.messages.parse({
@@ -101,6 +145,7 @@ async function anthropicStructured<Schema extends z.ZodType>(
     system,
     messages: [{ role: "user", content: prompt }],
   });
+  addTokens(tally, response.usage?.input_tokens, response.usage?.output_tokens);
 
   if (response.stop_reason === "refusal") {
     throw new Error("Claude declined this request. Try editing the input and running it again.");
@@ -119,6 +164,16 @@ const LOCAL_TIMEOUT_MS = 5 * 60_000; // local models can take minutes on the fir
 // A small model can loop inside a JSON string forever; capping the reply turns that into a
 // quick, clear failure instead of the timeout. Hosted servers keep their own limits.
 const LOCAL_MAX_TOKENS = 8192;
+
+/**
+ * How many times a reply that doesn't match the schema is sent back to be fixed. Each try resends
+ * the whole conversation, so hosted models (which follow the schema format anyway) get one
+ * correction; small local models, which cost nothing and slip more often, get two.
+ */
+const attemptsFor = (config: AiConfig) => (isLocalModel(config) ? 3 : 2);
+
+/** The reply hit the provider's output limit; asking again with it attached would only run longer. */
+const CUT_OFF = "The model's answer was cut off before it finished. Try again, or choose a model with a larger output limit.";
 
 /** A model running on the user's own machine (Ollama, LM Studio): small context, slow, worth keeping prompts lean. */
 export function isLocalModel(config: AiConfig): boolean {
@@ -185,6 +240,7 @@ async function chatCompletion(
 async function openAiCompatibleStructured<Schema extends z.ZodType>(
   config: Extract<AiConfig, { provider: "openai_compatible" }>,
   { system, prompt, schema, limits }: StructuredRequest<Schema>,
+  tally: Tally,
 ): Promise<z.infer<Schema>> {
   const jsonSchema = toStrictJsonSchema(schema, isLocalModel(config) ? limits : undefined);
   const schemaFormat = { type: "json_schema", json_schema: { name: "result", strict: true, schema: jsonSchema } };
@@ -197,7 +253,8 @@ async function openAiCompatibleStructured<Schema extends z.ZodType>(
     { role: "user", content: prompt },
   ];
 
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const attempts = attemptsFor(config);
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const res = await chatCompletion(config, messages, format);
 
     if (!res.ok) {
@@ -205,6 +262,8 @@ async function openAiCompatibleStructured<Schema extends z.ZodType>(
       if (res.status === 400 && format === schemaFormat && /response_format|json_schema|schema/i.test(body)) {
         format = { type: "json_object" };
         messages = [{ role: "system", content: jsonModeSystem }, ...messages.slice(1)];
+        // Refused before answering, so nothing was generated: not a failed attempt.
+        attempt--;
         continue;
       }
       if (res.status === 401 || res.status === 403) throw new Error("The AI provider rejected the API key.");
@@ -212,11 +271,17 @@ async function openAiCompatibleStructured<Schema extends z.ZodType>(
       throw new Error(`The AI provider responded ${res.status}${body ? `: ${body.slice(0, 200)}` : ""}`);
     }
 
-    const data = (await res.json()) as { choices?: { message?: { content?: string | null }; finish_reason?: string }[] };
+    const data = (await res.json()) as {
+      choices?: { message?: { content?: string | null }; finish_reason?: string }[];
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    addTokens(tally, data.usage?.prompt_tokens, data.usage?.completion_tokens);
     const content = data.choices?.[0]?.message?.content ?? "";
-    if (data.choices?.[0]?.finish_reason === "length" && isLocalModel(config)) {
-      // Asking again with the runaway reply attached would only make the next one longer.
-      throw new Error("The model kept writing without finishing its answer. Try again, or turn thinking off for this model in Settings.");
+    if (data.choices?.[0]?.finish_reason === "length") {
+      // Asking again with the runaway reply attached would only make the next one longer (and, hosted, cost more).
+      throw new Error(
+        isLocalModel(config) ? "The model kept writing without finishing its answer. Try again, or turn thinking off for this model in Settings." : CUT_OFF,
+      );
     }
 
     let problem: string;
@@ -239,6 +304,90 @@ async function openAiCompatibleStructured<Schema extends z.ZodType>(
     ];
   }
   throw new Error("The model couldn't produce valid structured output. Try a larger model.");
+}
+
+/* -------------------------------------------------------------------------- */
+/* ChatGPT plan (Sign in with ChatGPT, lib/chatgpt): the Responses API         */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * OpenAI's docs don't yet say whether this route takes a JSON schema or a reasoning effort.
+ * Both are sent until it refuses one; then that part is left out for that model for a few hours.
+ * Per model and not for good: one refusal shouldn't drop the schema for every model (without it,
+ * replies need correcting more often, and each correction resends the whole conversation).
+ */
+const CHATGPT_UNSUPPORTED_MS = 6 * 60 * 60_000;
+type ChatGptPart = "text" | "reasoning";
+const chatGptUnsupported = new Map<string, number>();
+const partKey = (model: string, part: ChatGptPart) => `${model}\n${part}`;
+
+function chatGptRefused(model: string, part: ChatGptPart): boolean {
+  const until = chatGptUnsupported.get(partKey(model, part));
+  if (until === undefined) return false;
+  if (until > Date.now()) return true;
+  chatGptUnsupported.delete(partKey(model, part));
+  return false;
+}
+
+/** Tests: forget what models refused. */
+export function resetChatGptRefusals() {
+  chatGptUnsupported.clear();
+}
+
+async function chatGptStructured<Schema extends z.ZodType>(
+  config: ChatGptConfig,
+  { system, prompt, schema, effort = "medium" }: StructuredRequest<Schema>,
+  tally: Tally,
+): Promise<z.infer<Schema>> {
+  const jsonSchema = toStrictJsonSchema(schema);
+  const input: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: prompt }];
+
+  const attempts = attemptsFor(config);
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const withFormat = !chatGptRefused(config.model, "text");
+    const withReasoning = !chatGptRefused(config.model, "reasoning");
+    let content: string;
+    try {
+      content = await streamResponse(await config.accessToken(), {
+        model: config.model,
+        // Without the schema format, the schema goes in the instructions like local models' JSON mode.
+        instructions: withFormat ? system : `${system}\n\nReply with a single JSON object that matches this JSON Schema exactly:\n${JSON.stringify(jsonSchema)}`,
+        input,
+        ...(withFormat ? { text: { format: { type: "json_schema", name: "result", strict: true, schema: jsonSchema } } } : {}),
+        ...(withReasoning ? { reasoning: { effort } } : {}),
+      }, (usage) => addTokens(tally, usage.input_tokens, usage.output_tokens));
+    } catch (error) {
+      if (!(error instanceof ResponsesError)) throw error;
+      const refused = error.code === "subscription_sharing_unsupported_capability" || error.status === 400 ? (error.param ?? "") : "";
+      const drop = withFormat && refused.startsWith("text") ? "text" : withReasoning && refused.startsWith("reasoning") ? "reasoning" : null;
+      if (drop) {
+        // Not a failed attempt: the same request without the part it refused. Each part can only
+        // be dropped once per call (it's then refused), so this adds at most two requests.
+        chatGptUnsupported.set(partKey(config.model, drop), Date.now() + CHATGPT_UNSUPPORTED_MS);
+        attempt--;
+        continue;
+      }
+      throw new Error(chatGptErrorMessage(error));
+    }
+
+    let problem: string;
+    try {
+      const parsed = schema.safeParse(extractJson(content));
+      if (parsed.success) return parsed.data;
+      problem = parsed.error.issues
+        .slice(0, 5)
+        .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
+        .join("; ");
+    } catch (error) {
+      problem = error instanceof Error ? error.message : "Invalid JSON";
+    }
+    // Every request carries the whole conversation (no stored responses on this route).
+    input.push(
+      { role: "assistant", content },
+      { role: "user", content: `That reply didn't match the required JSON schema (${problem}). Reply again with only the corrected JSON object.` },
+    );
+  }
+  throw new Error("ChatGPT couldn't produce valid structured output. Try another model in Settings.");
 }
 
 /* -------------------------------------------------------------------------- */
