@@ -217,7 +217,16 @@ function createWindow() {
     title: "RolePort",
     show: false,
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: {
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      // Chromium pauses a window it thinks nobody sees (minimized, behind others, or opened by the
+      // updater while the installer had the screen). Pages finish loading on the next painted frame,
+      // so a page that loaded then stayed half-loaded: it scrolled, but no button or link worked
+      // until RolePort was restarted. RolePort is one window: keep it running.
+      backgroundThrottling: false,
+    },
   });
   win.once("ready-to-show", () => win?.show());
   win.on("closed", () => (win = null));
