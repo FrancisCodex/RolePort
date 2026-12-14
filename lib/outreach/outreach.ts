@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { jobBlock } from "@/lib/ai/evaluate-job";
 import { emailSystemPrompt } from "@/lib/ai/email-prompt";
 import { describeAiConfig, type AiConfig } from "@/lib/ai/settings";
+import { onePerItem } from "@/lib/ai/one-per-item";
 import { candidateBlock, sourceOf } from "@/lib/ai/tailor-cv";
 import { writeEmail } from "@/lib/ai/write-email";
 import * as schema from "@/lib/db/schema";
@@ -139,7 +140,11 @@ export async function saveOutreachEdit(db: AnyDb, user: User, applicationId: str
 }
 
 /** Draft one message with AI, keep the user's recipient and subject, and save it. */
-export async function draftOutreachEmail(db: AnyDb, user: User, applicationId: string, kind: EmailKind, config: AiConfig): Promise<EmailDraft> {
+export function draftOutreachEmail(db: AnyDb, user: User, applicationId: string, kind: EmailKind, config: AiConfig): Promise<EmailDraft> {
+  return onePerItem(`email:${user.id}:${applicationId}:${kind}`, () => draftEmail(db, user, applicationId, kind, config));
+}
+
+async function draftEmail(db: AnyDb, user: User, applicationId: string, kind: EmailKind, config: AiConfig): Promise<EmailDraft> {
   const found = await inputs(db, user, applicationId);
   if (!found) throw new Error("Application not found.");
   const { application, profile, cvText, doc, settings, job } = found;

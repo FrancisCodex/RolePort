@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { buildLetterPrompt, letterSystemPrompt, writeCoverLetter } from "@/lib/ai/write-letter";
 import { describeAiConfig, type AiConfig } from "@/lib/ai/settings";
+import { onePerItem } from "@/lib/ai/one-per-item";
 import { writeContact } from "@/lib/cv/queries";
 import { defaultPageSize } from "@/lib/cv/types";
 import * as schema from "@/lib/db/schema";
@@ -106,7 +107,16 @@ const letterTitle = (role: string, company: string) => `Cover letter for ${role}
  * Draft the application's cover letter and save it. Keeps the sender lines, recipient and
  * paper size the user already set; the date moves to today.
  */
-export async function draftApplicationLetter(
+export function draftApplicationLetter(
+  db: AnyDb,
+  user: { id: string; name: string },
+  applicationId: string,
+  config: AiConfig,
+): Promise<{ content: LetterContent; review: LetterReview }> {
+  return onePerItem(`cover-letter:${user.id}:${applicationId}`, () => draftLetter(db, user, applicationId, config));
+}
+
+async function draftLetter(
   db: AnyDb,
   user: { id: string; name: string },
   applicationId: string,

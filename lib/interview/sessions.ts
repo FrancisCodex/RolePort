@@ -2,6 +2,7 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { clip, jobBlock } from "@/lib/ai/evaluate-job";
 import { checkClaims, decideTurn, gradeAnswer, planInterview, prepareBriefing, refineAnswer, summarizeInterview } from "@/lib/ai/interview";
 import { describeAiConfig, type AiConfig } from "@/lib/ai/settings";
+import { onePerItem } from "@/lib/ai/one-per-item";
 import { candidateBlock } from "@/lib/ai/tailor-cv";
 import { sectionBlock } from "@/lib/profile/sections";
 import { readCv } from "@/lib/cv/queries";
@@ -236,7 +237,11 @@ export async function startInterview(db: AnyDb, user: User, setup: InterviewSetu
 }
 
 /** Write (or rewrite) the pre-interview briefing from the current profile and the session's posting. */
-export async function prepareInterviewBriefing(db: AnyDb, user: User, id: string, config: AiConfig): Promise<InterviewView> {
+export function prepareInterviewBriefing(db: AnyDb, user: User, id: string, config: AiConfig): Promise<InterviewView> {
+  return onePerItem(`briefing:${user.id}:${id}`, () => brief(db, user, id, config));
+}
+
+async function brief(db: AnyDb, user: User, id: string, config: AiConfig): Promise<InterviewView> {
   const row = await mustRead(db, user.id, id);
   const { profile } = await readProfile(db, user);
   const briefing = await prepareBriefing(
@@ -278,13 +283,26 @@ function awaiting(row: Row): { view: InterviewView; q: number; followUps: number
 }
 
 /** Save the candidate's answer and get the interviewer's next turn: a follow-up, the next question, or the end. */
-export async function answerInterview(
+export function answerInterview(
   db: AnyDb,
   userId: string,
   id: string,
   answer: string,
   config: AiConfig,
   spoken: { seconds: number } | null = null,
+): Promise<InterviewView> {
+  // One answer at a time per interview: a second one sent meanwhile joins the first instead of
+  // asking the interviewer (and paying) for the same turn twice.
+  return onePerItem(`interview-answer:${userId}:${id}`, () => takeAnswer(db, userId, id, answer, config, spoken));
+}
+
+async function takeAnswer(
+  db: AnyDb,
+  userId: string,
+  id: string,
+  answer: string,
+  config: AiConfig,
+  spoken: { seconds: number } | null,
 ): Promise<InterviewView> {
   const row = await mustRead(db, userId, id);
   const { view, q, followUps, inClosing } = awaiting(row);
@@ -348,7 +366,13 @@ const wordCount = (text: string) => (text.trim().match(/\S+/g) ?? []).length;
  * The page calls this until it's done, so a local model only ever has one request at a time
  * and progress survives a reload.
  */
-export async function gradeInterviewStep(db: AnyDb, userId: string, id: string, config: AiConfig): Promise<InterviewView> {
+export function gradeInterviewStep(db: AnyDb, userId: string, id: string, config: AiConfig): Promise<InterviewView> {
+  // Grading runs from the open report and from an AI agent's get_interview_report: when both run,
+  // they share each step instead of grading the same answer twice.
+  return onePerItem(`interview-grade:${userId}:${id}`, () => gradeStep(db, userId, id, config));
+}
+
+async function gradeStep(db: AnyDb, userId: string, id: string, config: AiConfig): Promise<InterviewView> {
   const row = await mustRead(db, userId, id);
   const view = toView(row);
   if (view.status === "active") throw new Error("Finish or end the interview first.");
@@ -433,7 +457,11 @@ export async function readInterviewPrompt(db: AnyDb, userId: string): Promise<st
 }
 
 /** Answer one question again after the interview and grade it on the same rubric, for comparison. */
-export async function redoInterviewQuestion(db: AnyDb, userId: string, id: string, q: number, answer: string, config: AiConfig): Promise<InterviewView> {
+export function redoInterviewQuestion(db: AnyDb, userId: string, id: string, q: number, answer: string, config: AiConfig): Promise<InterviewView> {
+  return onePerItem(`interview-redo:${userId}:${id}:${q}`, () => redo(db, userId, id, q, answer, config));
+}
+
+async function redo(db: AnyDb, userId: string, id: string, q: number, answer: string, config: AiConfig): Promise<InterviewView> {
   const row = await mustRead(db, userId, id);
   const view = toView(row);
   if (view.status !== "done") throw new Error("Wait for the report to finish first.");
