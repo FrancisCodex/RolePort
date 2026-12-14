@@ -480,6 +480,11 @@ export const userSettings = pgTable("user_settings", {
   emailPrompt: text("email_prompt"),
   /** When follow-ups come due, or null for the defaults (lib/outreach/rules.ts). */
   followUpRules: jsonb("follow_up_rules").$type<Partial<Record<string, number | null>>>(),
+  /**
+   * The most requests to a hosted AI provider in 24 hours (lib/ai/usage.ts): null for the default,
+   * 0 for no limit. Guards against a bug or a looping agent spending the user's credit or plan.
+   */
+  aiDailyLimit: integer("ai_daily_limit"),
   /** What AI agents may do through the MCP server (lib/mcp): "read", "write", or null when it's off. */
   mcpAccess: text("mcp_access").$type<"read" | "write">(),
   /** SHA-256 of the MCP token; the token itself is only shown once. */

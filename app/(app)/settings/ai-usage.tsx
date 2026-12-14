@@ -1,6 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { USAGE_SETTINGS_URL } from "@/lib/ai/responses-stream";
 import type { AiUsagePeriod, AiUsageView } from "@/lib/ai/usage";
+import { DailyLimitForm } from "./daily-limit-form";
 
 /*
  * Settings → AI provider: how much RolePort has used a hosted provider (lib/ai/usage.ts).
@@ -99,6 +100,7 @@ export function AiUsage({ usage }: { usage: AiUsageView }) {
         </div>
       )}
       {usage.month.requests === 0 && <p className="mt-2 text-xs text-subtle">No AI requests in the past 30 days yet.</p>}
+      <DailyLimitForm limit={usage.dailyLimit} used={usage.pastDay} />
     </section>
   );
 }

@@ -164,7 +164,7 @@ export async function loadSettings(): Promise<{
   ]);
   const active = aiConfigFromRow(row, readKey);
   return {
-    aiUsage: aiUsageView(usage, active),
+    aiUsage: aiUsageView(usage, active, row?.aiDailyLimit ?? null),
     ai: aiSettingsView(row, readKey, active),
     rapidApiKeyHint: maskSecret(readKey(row?.rapidApiKeyEnc)),
     companies: companies.map(followedCompanyView),

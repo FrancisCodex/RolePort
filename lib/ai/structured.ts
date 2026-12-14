@@ -48,6 +48,9 @@ function addTokens(tally: Tally, input: number | null | undefined, output: numbe
 export async function generateStructured<Schema extends z.ZodType>(req: StructuredRequest<Schema>): Promise<z.infer<Schema>> {
   const { config } = req;
   if (config.provider === "agent") return agentStructured(config, req);
+  const hosted = !isLocalModel(config);
+  // The daily limit (lib/ai/usage.ts): checked before anything is sent, so a stopped request costs nothing.
+  if (hosted && config.beforeRequest) await config.beforeRequest();
   const tally: Tally = { input: null, output: null };
   const result =
     config.provider === "chatgpt"
@@ -56,7 +59,7 @@ export async function generateStructured<Schema extends z.ZodType>(req: Structur
         ? await anthropicStructured(config, req, tally)
         : await openAiCompatibleStructured(config, req, tally);
   // Count hosted requests only: local models cost nothing. Counting never fails the request.
-  if (config.onUsage && !isLocalModel(config)) {
+  if (config.onUsage && hosted) {
     try {
       config.onUsage({
         task: req.task ?? "other",

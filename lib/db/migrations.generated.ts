@@ -224,5 +224,13 @@ export const migrations: MigrationMeta[] = [
     "bps": true,
     "folderMillis": 1797265184381,
     "hash": "c2f42d6d6d3ba65edd55979c697c008a96243c49c0aec8a335d30c3e3a909f4b"
+  },
+  {
+    "sql": [
+      "ALTER TABLE \"user_settings\" ADD COLUMN \"ai_daily_limit\" integer;"
+    ],
+    "bps": true,
+    "folderMillis": 1797267097534,
+    "hash": "3b4e1e74b826396a88fae5395caceecd2013805770304b2372e01085bd98c6ff"
   }
 ];

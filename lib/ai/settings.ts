@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type * as schema from "@/lib/db/schema";
 import { AI_PRESET_IDS, AI_PRESETS } from "./presets";
-import type { AiUsageRecorder } from "./usage";
+import type { AiRequestCheck, AiUsageRecorder } from "./usage";
 
 /*
  * AI provider settings without storage or secrets handling, shared by the server
@@ -11,8 +11,9 @@ import type { AiUsageRecorder } from "./usage";
 export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
 
 /**
- * `onUsage`, when set, hears about each finished request to a hosted provider (lib/ai/usage.ts).
- * The saved config has it; "Test connection" and the AI agent don't, so those aren't counted.
+ * `onUsage`, when set, hears about each finished request to a hosted provider (lib/ai/usage.ts),
+ * and `beforeRequest` can stop one before it's sent (the daily limit). The saved config has them;
+ * "Test connection" and the AI agent don't, so those aren't counted or limited.
  */
 export type AiConfig = (
   | { provider: "anthropic"; apiKey: string; model: string; source: "settings" | "env" }
@@ -27,7 +28,7 @@ export type AiConfig = (
     }
   | ChatGptConfig
   | AgentConfig
-) & { onUsage?: AiUsageRecorder };
+) & { onUsage?: AiUsageRecorder; beforeRequest?: AiRequestCheck };
 
 /**
  * The user's ChatGPT plan (Sign in with ChatGPT, lib/chatgpt), self-hosted only. `accessToken`

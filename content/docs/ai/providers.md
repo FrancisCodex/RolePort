@@ -56,6 +56,17 @@ With a hosted provider (Claude, your ChatGPT plan, OpenAI, OpenRouter, Groq or a
 
 It's RolePort's own count, not your balance: providers don't tell apps how much credit or plan usage is left. Your provider's dashboard shows that, and for a ChatGPT plan, so do [ChatGPT's usage settings](https://chatgpt.com/settings/usage).
 
+### The daily limit
+
+So a bug or a connected agent stuck in a loop can't use up your credit or plan, RolePort stops sending hosted AI requests after **300 in 24 hours**. A busy day of evaluating jobs, tailoring applications and practising interviews is well under that. When it's reached, AI features pause and say why, and start again as the oldest requests pass 24 hours. Change the number, or turn the limit off, under **Usage**. Local models aren't limited.
+
+RolePort also avoids spending twice on the same work:
+
+- The same job, document or interview step isn't sent to the AI twice at once, even from two tabs or an agent working alongside you.
+- Leaving the page stops a batch of job evaluations or a report being graded, after the step in progress.
+- A reply cut off at the provider's output limit isn't asked for again, and a reply in the wrong format gets one correction.
+- AI agents connected to RolePort can ask its AI for 20 answers a minute.
+
 ## Advanced options
 
 ### Base URL

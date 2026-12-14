@@ -1,4 +1,5 @@
 import { and, count, desc, eq, gte, lt, sql, sum } from "drizzle-orm";
+import { z } from "zod";
 import * as schema from "@/lib/db/schema";
 import type { AnyDb } from "@/lib/db/types";
 import { isLocalUrl } from "./local-server";
@@ -46,6 +47,51 @@ export type AiUsageEntry = {
 };
 
 export type AiUsageRecorder = (entry: AiUsageEntry) => void;
+/** Runs before each hosted request; throws (AiLimitError) to stop it. */
+export type AiRequestCheck = () => Promise<void>;
+
+/* The daily limit ----------------------------------------------------------- */
+
+/** Hosted requests allowed in 24 hours when the user hasn't chosen: a busy day is well under it. */
+export const DEFAULT_AI_DAILY_LIMIT = 300;
+export const MAX_AI_DAILY_LIMIT = 10_000;
+
+/** A limit the user sets: a whole number of requests, or 0 for none. */
+export const aiDailyLimitSchema = z
+  .number()
+  .int("Use a whole number.")
+  .min(0, "Use 0 or more.")
+  .max(MAX_AI_DAILY_LIMIT, `Use ${MAX_AI_DAILY_LIMIT.toLocaleString("en")} or less, or 0 for no limit.`);
+
+/** A request stopped by a limit the user can change, so it says where. */
+export class AiLimitError extends Error {}
+
+/** The limit in force for a saved value: null (unset) is the default, 0 is none. */
+export function dailyLimitOf(saved: number | null | undefined): number | null {
+  if (saved === null || saved === undefined) return DEFAULT_AI_DAILY_LIMIT;
+  return saved > 0 ? saved : null;
+}
+
+export async function countRecentAiRequests(db: AnyDb, userId: string, now = new Date()): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(schema.aiUsage)
+    .where(and(eq(schema.aiUsage.userId, userId), gte(schema.aiUsage.createdAt, new Date(now.getTime() - DAY_MS))));
+  return Number(row?.n ?? 0);
+}
+
+/** Stops hosted requests once `limit` were made in the past 24 hours. No limit, no check. */
+export function dailyLimitCheck(db: () => Promise<AnyDb>, userId: string, limit: number | null): AiRequestCheck | undefined {
+  if (limit === null) return undefined;
+  return async () => {
+    const used = await countRecentAiRequests(await db(), userId);
+    if (used >= limit) {
+      throw new AiLimitError(
+        `RolePort has made ${used} AI requests in the past 24 hours, your daily limit, so it stopped to protect your credit. Raise the limit in Settings → AI provider, or try again later.`,
+      );
+    }
+  };
+}
 
 const KEEP_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -87,6 +133,8 @@ export type AiUsageSummary = {
   today: AiUsagePeriod;
   week: AiUsagePeriod;
   month: AiUsagePeriod;
+  /** Requests in the past 24 hours, what the daily limit counts. */
+  pastDay: number;
   /** The past 7 days by task, most first. */
   byTask: { task: AiTask; label: string; requests: number }[];
   /** The past 30 days by provider and model, most first. */
@@ -107,7 +155,7 @@ async function period(db: AnyDb, userId: string, since: Date): Promise<AiUsagePe
 const NO_PERIOD: AiUsagePeriod = { requests: 0, inputTokens: null, outputTokens: null };
 
 /** An empty summary, for when it can't be read. */
-export const NO_AI_USAGE: AiUsageSummary = { today: NO_PERIOD, week: NO_PERIOD, month: NO_PERIOD, byTask: [], byModel: [], last: null };
+export const NO_AI_USAGE: AiUsageSummary = { today: NO_PERIOD, week: NO_PERIOD, month: NO_PERIOD, pastDay: 0, byTask: [], byModel: [], last: null };
 
 /** Today (since local midnight on the server or browser), the past 7 days and the past 30 days. */
 export async function readAiUsage(db: AnyDb, userId: string, now = new Date()): Promise<AiUsageSummary> {
@@ -117,10 +165,11 @@ export async function readAiUsage(db: AnyDb, userId: string, now = new Date()): 
   const monthAgo = new Date(now.getTime() - 30 * DAY_MS);
   const mine = eq(schema.aiUsage.userId, userId);
 
-  const [today, week, month, tasks, models, [last]] = await Promise.all([
+  const [today, week, month, pastDay, tasks, models, [last]] = await Promise.all([
     period(db, userId, midnight),
     period(db, userId, weekAgo),
     period(db, userId, monthAgo),
+    countRecentAiRequests(db, userId, now),
     db
       .select({ task: schema.aiUsage.task, requests: count() })
       .from(schema.aiUsage)
@@ -140,6 +189,7 @@ export async function readAiUsage(db: AnyDb, userId: string, now = new Date()): 
     today,
     week,
     month,
+    pastDay,
     byTask: tasks.map((t) => {
       const task = (t.task in TASK_LABELS ? t.task : "other") as AiTask;
       return { task, label: TASK_LABELS[task], requests: Number(t.requests) };
@@ -149,14 +199,20 @@ export async function readAiUsage(db: AnyDb, userId: string, now = new Date()): 
   };
 }
 
-/** What Settings shows: the summary, plus the hosted provider in use (null with a local model or none). */
+/** What Settings shows: the summary, the hosted provider in use (null with a local model or none) and the daily limit. */
 export type AiUsageView = Omit<AiUsageSummary, "last"> & {
   last: string | null;
   current: { provider: string; providerName: string; model: string } | null;
+  /** The limit in force: null when the user turned it off. */
+  dailyLimit: number | null;
 };
 
-/** `active` is the provider in use; a local model (or none) shows as no current provider. */
-export function aiUsageView(summary: AiUsageSummary, active: { provider: string; baseUrl?: string; model: string } | null): AiUsageView {
+/** `active` is the provider in use; a local model (or none) shows as no current provider. `savedLimit` is the setting as stored. */
+export function aiUsageView(
+  summary: AiUsageSummary,
+  active: { provider: string; baseUrl?: string; model: string } | null,
+  savedLimit: number | null = null,
+): AiUsageView {
   const hosted = active && active.provider !== "agent" && !(active.provider === "openai_compatible" && active.baseUrl && isLocalUrl(active.baseUrl));
   const current = hosted ? active : null;
   const provider = current && usageProvider(current);
@@ -164,5 +220,6 @@ export function aiUsageView(summary: AiUsageSummary, active: { provider: string;
     ...summary,
     last: summary.last?.toISOString() ?? null,
     current: current && provider ? { provider, providerName: providerName(provider), model: current.model } : null,
+    dailyLimit: dailyLimitOf(savedLimit),
   };
 }

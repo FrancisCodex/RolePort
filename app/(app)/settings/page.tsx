@@ -101,7 +101,7 @@ async function SettingsContent() {
       jobSpy={showJobSpy ? { enabled: Boolean(row?.jobspyEnabled), reachable } : null}
       desktopJobSpy={desktop && !showJobSpy ? { jobspy: desktop, enabled: Boolean(row?.jobspyEnabled) } : null}
       appUpdate={appUpdate}
-      aiUsage={aiUsageView(usage, active)}
+      aiUsage={aiUsageView(usage, active, row?.aiDailyLimit ?? null)}
       profilePrompt={row?.profilePrompt ?? null}
       cvPrompt={row?.cvPrompt ?? null}
       coverLetterPrompt={row?.coverLetterPrompt ?? null}

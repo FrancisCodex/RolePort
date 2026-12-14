@@ -6,6 +6,7 @@ import { z } from "zod";
 import { generateStructured, listModels } from "@/lib/ai/client";
 import { aiConfigFor, getMySettingsRow } from "@/lib/ai/config";
 import { AI_PRESETS } from "@/lib/ai/presets";
+import { aiDailyLimitSchema } from "@/lib/ai/usage";
 import { aiInput, aiSettingsValues, checkBaseUrl, CONNECTION_TEST, resolveAiInput, type AiSettingsInput } from "@/lib/ai/settings";
 import { exportBackup } from "@/lib/backup/export";
 import { chatGptAccessToken, ensureAccount, hasPlanScope, isSignedIn, readAccount, savePending, signOut } from "@/lib/chatgpt/account";
@@ -221,6 +222,16 @@ export async function saveRapidApiKey(raw: { apiKey: string | null; clear: boole
   if (!input.data.clear && !input.data.apiKey) return { ok: false, error: "Paste your RapidAPI key." };
   const value = input.data.clear ? null : encryptSecret(input.data.apiKey!);
   await writeSettings(await getDb(), user.id, { rapidApiKeyEnc: value });
+  refresh();
+  return { ok: true, data: undefined };
+}
+
+/** Settings → AI provider → Usage: the most hosted AI requests in 24 hours (0 turns the limit off). */
+export async function saveAiDailyLimit(raw: { limit: number }): Promise<Result> {
+  const user = await getCurrentUser();
+  const input = aiDailyLimitSchema.safeParse(raw.limit);
+  if (!input.success) return { ok: false, error: input.error.issues[0]?.message ?? "Invalid limit." };
+  await writeSettings(await getDb(), user.id, { aiDailyLimit: input.data });
   refresh();
   return { ok: true, data: undefined };
 }

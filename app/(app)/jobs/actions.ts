@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { AiUnavailableError } from "@/lib/ai/client";
 import { getAiConfig } from "@/lib/ai/config";
 import { aiErrorMessage } from "@/lib/ai/errors";
+import { AiLimitError } from "@/lib/ai/usage";
 import { getDb } from "@/lib/db";
 import { setStatus, toggleSaved, type ApplicationStatus } from "@/lib/jobs/applications";
 import { checkPosting, readJobLink } from "@/lib/jobs/paste/link";
@@ -42,7 +43,8 @@ export async function evaluateJob(jobId: string, refreshPage = true): Promise<Ev
     if (refreshPage) refresh();
     return { ok: true, score: match.overallScore, veto: vetoReason(match) };
   } catch (error) {
-    if (error instanceof AiUnavailableError) return { ok: false, error: error.message, needsSetup: true };
+    // Not set up, or at the daily limit: point to Settings, and stop a batch run instead of trying the next job.
+    if (error instanceof AiUnavailableError || error instanceof AiLimitError) return { ok: false, error: error.message, needsSetup: true };
     console.error("[evaluate] failed", error);
     return { ok: false, error: aiErrorMessage(error, "The evaluation failed. Please try again.") };
   }

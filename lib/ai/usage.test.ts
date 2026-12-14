@@ -6,7 +6,7 @@ import { LOCAL_USER } from "@/lib/db/local-user";
 import * as schema from "@/lib/db/schema";
 import type { AnyDb } from "@/lib/db/types";
 import { generateStructured } from "./structured";
-import { aiUsageView, readAiUsage, recordAiUsage, usageProvider, type AiUsageEntry } from "./usage";
+import { AiLimitError, aiUsageView, dailyLimitCheck, dailyLimitOf, DEFAULT_AI_DAILY_LIMIT, NO_AI_USAGE, readAiUsage, recordAiUsage, usageProvider, type AiUsageEntry } from "./usage";
 
 const DAY = 24 * 60 * 60 * 1000;
 let db: AnyDb;
@@ -57,7 +57,7 @@ describe("AI usage", () => {
   it("names OpenAI-compatible providers by host and treats local servers as no current provider", () => {
     expect(usageProvider({ provider: "openai_compatible", baseUrl: "https://openrouter.ai/api/v1" })).toBe("openrouter.ai");
     expect(usageProvider({ provider: "anthropic" })).toBe("anthropic");
-    const empty = { today: p(), week: p(), month: p(), byTask: [], byModel: [], last: null };
+    const empty = NO_AI_USAGE;
     expect(aiUsageView(empty, { provider: "openai_compatible", baseUrl: "http://localhost:11434/v1", model: "gemma4:12b" }).current).toBeNull();
     expect(aiUsageView(empty, { provider: "anthropic", model: "claude-opus-5-5" }).current).toMatchObject({ providerName: "Claude" });
   });
@@ -83,6 +83,40 @@ describe("AI usage", () => {
   });
 });
 
-function p() {
-  return { requests: 0, inputTokens: null, outputTokens: null };
-}
+describe("daily limit", () => {
+  it("uses the default when unset, and none at 0", () => {
+    expect(dailyLimitOf(null)).toBe(DEFAULT_AI_DAILY_LIMIT);
+    expect(dailyLimitOf(0)).toBeNull();
+    expect(dailyLimitOf(50)).toBe(50);
+    expect(dailyLimitCheck(async () => db, LOCAL_USER.id, null)).toBeUndefined();
+  });
+
+  it("stops hosted requests at the limit, before anything is sent", async () => {
+    // Whatever the earlier tests left in the past 24 hours is the limit, so the next request is over it.
+    const used = (await readAiUsage(db, LOCAL_USER.id)).pastDay;
+    const check = dailyLimitCheck(async () => db, LOCAL_USER.id, used)!;
+    await expect(check()).rejects.toBeInstanceOf(AiLimitError);
+    await expect(dailyLimitCheck(async () => db, LOCAL_USER.id, used + 1)!()).resolves.toBeUndefined();
+
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    const { z } = await import("zod");
+    const req = { system: "s", prompt: "p", schema: z.object({ ok: z.boolean() }) };
+    const hosted = { provider: "openai_compatible" as const, baseUrl: "https://api.groq.com/openai/v1", apiKey: "k", model: "llama", reasoningEffort: null, source: "settings" as const };
+    await expect(generateStructured({ ...req, config: { ...hosted, beforeRequest: check } })).rejects.toBeInstanceOf(AiLimitError);
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockRestore();
+  });
+
+  it("doesn't limit local models", async () => {
+    const reply = { choices: [{ message: { content: '{"ok":true}' }, finish_reason: "stop" }] };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify(reply), { status: 200 }));
+    const { z } = await import("zod");
+    const beforeRequest = vi.fn(async () => {
+      throw new AiLimitError("over");
+    });
+    const local = { provider: "openai_compatible" as const, baseUrl: "http://localhost:11434/v1", apiKey: null, model: "gemma", reasoningEffort: null, source: "settings" as const };
+    await expect(generateStructured({ system: "s", prompt: "p", schema: z.object({ ok: z.boolean() }), config: { ...local, beforeRequest } })).resolves.toEqual({ ok: true });
+    expect(beforeRequest).not.toHaveBeenCalled();
+    fetchMock.mockRestore();
+  });
+});

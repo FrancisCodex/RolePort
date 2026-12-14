@@ -7,7 +7,7 @@ import { decryptSecret } from "@/lib/secrets";
 import { getCurrentUser } from "@/lib/session";
 import { readSettings } from "@/lib/settings/queries";
 import { aiConfigFromRow, DEFAULT_ANTHROPIC_MODEL, type ProviderConfig, type UserSettingsRow } from "./settings";
-import { type AiUsageRecorder, recordAiUsage } from "./usage";
+import { type AiUsageRecorder, dailyLimitCheck, dailyLimitOf, recordAiUsage } from "./usage";
 
 export { DEFAULT_ANTHROPIC_MODEL, describeAiConfig, type AiConfig, type UserSettingsRow } from "./settings";
 
@@ -43,9 +43,15 @@ function fromEnv(): ProviderConfig | null {
  * falling back to environment variables, or null when nothing is configured.
  */
 export const getAiConfig = cache(async (): Promise<ProviderConfig | null> => {
-  const config = aiConfigFor(await getMySettingsRow());
-  return config && { ...config, onUsage: usageRecorder((await getCurrentUser()).id) };
+  const row = await getMySettingsRow();
+  const config = aiConfigFor(row);
+  return config && { ...config, ...tracking((await getCurrentUser()).id, row) };
 });
+
+/** Counts each hosted request for Settings → Usage, and stops them at the daily limit. */
+function tracking(userId: string, row: UserSettingsRow | null) {
+  return { onUsage: usageRecorder(userId), beforeRequest: dailyLimitCheck(getDb, userId, dailyLimitOf(row?.aiDailyLimit)) };
+}
 
 /** Saves each hosted request for the usage summary in Settings, without making the request wait. */
 function usageRecorder(userId: string): AiUsageRecorder {
@@ -58,7 +64,7 @@ function usageRecorder(userId: string): AiUsageRecorder {
 
 /** The AI provider for a settings row, for callers that already read it (the MCP server). */
 export function aiConfigFor(row: UserSettingsRow | null): ProviderConfig | null {
-  const usage = row ? { onUsage: usageRecorder(row.userId) } : {};
+  const usage = row ? tracking(row.userId, row) : {};
   if (row?.aiProvider === "chatgpt" && row.aiModel && !isLite) {
     const { userId } = row;
     return { provider: "chatgpt", model: row.aiModel, accessToken: () => chatGptAccessToken(userId), source: "settings", ...usage };
