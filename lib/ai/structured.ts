@@ -307,9 +307,29 @@ async function openAiCompatibleStructured<Schema extends z.ZodType>(
 /* ChatGPT plan (Sign in with ChatGPT, lib/chatgpt): the Responses API         */
 /* -------------------------------------------------------------------------- */
 
-// OpenAI's docs don't yet say whether this route takes a JSON schema or a reasoning effort.
-// Both are sent until it refuses one, and then left out for as long as this server runs.
-const chatGptUnsupported = new Set<"text" | "reasoning">();
+/*
+ * OpenAI's docs don't yet say whether this route takes a JSON schema or a reasoning effort.
+ * Both are sent until it refuses one; then that part is left out for that model for a few hours.
+ * Per model and not for good: one refusal shouldn't drop the schema for every model (without it,
+ * replies need correcting more often, and each correction resends the whole conversation).
+ */
+const CHATGPT_UNSUPPORTED_MS = 6 * 60 * 60_000;
+type ChatGptPart = "text" | "reasoning";
+const chatGptUnsupported = new Map<string, number>();
+const partKey = (model: string, part: ChatGptPart) => `${model}\n${part}`;
+
+function chatGptRefused(model: string, part: ChatGptPart): boolean {
+  const until = chatGptUnsupported.get(partKey(model, part));
+  if (until === undefined) return false;
+  if (until > Date.now()) return true;
+  chatGptUnsupported.delete(partKey(model, part));
+  return false;
+}
+
+/** Tests: forget what models refused. */
+export function resetChatGptRefusals() {
+  chatGptUnsupported.clear();
+}
 
 async function chatGptStructured<Schema extends z.ZodType>(
   config: ChatGptConfig,
@@ -319,9 +339,10 @@ async function chatGptStructured<Schema extends z.ZodType>(
   const jsonSchema = toStrictJsonSchema(schema);
   const input: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: prompt }];
 
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const withFormat = !chatGptUnsupported.has("text");
-    const withReasoning = !chatGptUnsupported.has("reasoning");
+  const attempts = attemptsFor(config);
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const withFormat = !chatGptRefused(config.model, "text");
+    const withReasoning = !chatGptRefused(config.model, "reasoning");
     let content: string;
     try {
       content = await streamResponse(await config.accessToken(), {
@@ -337,8 +358,9 @@ async function chatGptStructured<Schema extends z.ZodType>(
       const refused = error.code === "subscription_sharing_unsupported_capability" || error.status === 400 ? (error.param ?? "") : "";
       const drop = withFormat && refused.startsWith("text") ? "text" : withReasoning && refused.startsWith("reasoning") ? "reasoning" : null;
       if (drop) {
-        // Not a failed attempt: the same request without the part it refused.
-        chatGptUnsupported.add(drop);
+        // Not a failed attempt: the same request without the part it refused. Each part can only
+        // be dropped once per call (it's then refused), so this adds at most two requests.
+        chatGptUnsupported.set(partKey(config.model, drop), Date.now() + CHATGPT_UNSUPPORTED_MS);
         attempt--;
         continue;
       }
