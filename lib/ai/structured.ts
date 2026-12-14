@@ -106,8 +106,15 @@ function agentStructured<Schema extends z.ZodType>(config: AgentConfig, { system
   return parsed.data;
 }
 
-// The Anthropic SDK refuses to run in a browser unless told to; the lite edition calls it with the user's own key.
-const anthropic = (apiKey: string) => new Anthropic({ apiKey, dangerouslyAllowBrowser: isLite });
+/*
+ * The Anthropic SDK refuses to run in a browser unless told to; the lite edition calls it with the
+ * user's own key. The SDK retries twice by default (on 429, 5xx and timeouts) and waits up to
+ * 10 minutes: each retry is a new, billed answer the user never sees, so allow one, sooner.
+ */
+const ANTHROPIC_MAX_RETRIES = 1;
+const ANTHROPIC_TIMEOUT_MS = 5 * 60_000;
+const anthropic = (apiKey: string) =>
+  new Anthropic({ apiKey, dangerouslyAllowBrowser: isLite, maxRetries: ANTHROPIC_MAX_RETRIES, timeout: ANTHROPIC_TIMEOUT_MS });
 
 /* -------------------------------------------------------------------------- */
 /* Anthropic (Claude)                                                         */
@@ -154,6 +161,16 @@ const LOCAL_TIMEOUT_MS = 5 * 60_000; // local models can take minutes on the fir
 // A small model can loop inside a JSON string forever; capping the reply turns that into a
 // quick, clear failure instead of the timeout. Hosted servers keep their own limits.
 const LOCAL_MAX_TOKENS = 8192;
+
+/**
+ * How many times a reply that doesn't match the schema is sent back to be fixed. Each try resends
+ * the whole conversation, so hosted models (which follow the schema format anyway) get one
+ * correction; small local models, which cost nothing and slip more often, get two.
+ */
+const attemptsFor = (config: AiConfig) => (isLocalModel(config) ? 3 : 2);
+
+/** The reply hit the provider's output limit; asking again with it attached would only run longer. */
+const CUT_OFF = "The model's answer was cut off before it finished. Try again, or choose a model with a larger output limit.";
 
 /** A model running on the user's own machine (Ollama, LM Studio): small context, slow, worth keeping prompts lean. */
 export function isLocalModel(config: AiConfig): boolean {
@@ -233,7 +250,8 @@ async function openAiCompatibleStructured<Schema extends z.ZodType>(
     { role: "user", content: prompt },
   ];
 
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const attempts = attemptsFor(config);
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const res = await chatCompletion(config, messages, format);
 
     if (!res.ok) {
@@ -241,6 +259,8 @@ async function openAiCompatibleStructured<Schema extends z.ZodType>(
       if (res.status === 400 && format === schemaFormat && /response_format|json_schema|schema/i.test(body)) {
         format = { type: "json_object" };
         messages = [{ role: "system", content: jsonModeSystem }, ...messages.slice(1)];
+        // Refused before answering, so nothing was generated: not a failed attempt.
+        attempt--;
         continue;
       }
       if (res.status === 401 || res.status === 403) throw new Error("The AI provider rejected the API key.");
@@ -254,9 +274,11 @@ async function openAiCompatibleStructured<Schema extends z.ZodType>(
     };
     addTokens(tally, data.usage?.prompt_tokens, data.usage?.completion_tokens);
     const content = data.choices?.[0]?.message?.content ?? "";
-    if (data.choices?.[0]?.finish_reason === "length" && isLocalModel(config)) {
-      // Asking again with the runaway reply attached would only make the next one longer.
-      throw new Error("The model kept writing without finishing its answer. Try again, or turn thinking off for this model in Settings.");
+    if (data.choices?.[0]?.finish_reason === "length") {
+      // Asking again with the runaway reply attached would only make the next one longer (and, hosted, cost more).
+      throw new Error(
+        isLocalModel(config) ? "The model kept writing without finishing its answer. Try again, or turn thinking off for this model in Settings." : CUT_OFF,
+      );
     }
 
     let problem: string;
