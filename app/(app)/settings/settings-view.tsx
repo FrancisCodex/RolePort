@@ -5,6 +5,8 @@ import { VoicePanel } from "@/components/speech/voice-settings";
 import { CompanyManager } from "@/components/companies/company-manager";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { AiSettingsForm, type AiSettingsView } from "./ai-settings-form";
+import { AiUsage } from "./ai-usage";
+import type { AiUsageView } from "@/lib/ai/usage";
 import type { FollowedCompanyView } from "@/lib/companies/queries";
 import { AboutUpdates } from "./about-updates";
 import type { AppUpdate } from "@/lib/desktop/updates";
@@ -21,6 +23,8 @@ import { SettingsNav, type SettingsNavGroup } from "./settings-nav";
 
 export type SettingsData = {
   ai: AiSettingsView;
+  /** RolePort's own requests to hosted AI providers, under the provider form. */
+  aiUsage: AiUsageView;
   /** AI calls run from this browser and data lives in it (the lite edition). */
   aiInBrowser?: boolean;
   rapidApiKeyHint: string | null;
@@ -67,6 +71,7 @@ const groupId = (title: string) => `settings-${title.toLowerCase().replace(/\W+/
 /** The Settings cards in groups, with a menu to jump between them. Shared by the server page and the lite edition. */
 export function SettingsView({
   ai,
+  aiUsage,
   aiInBrowser,
   rapidApiKeyHint,
   companies,
@@ -99,7 +104,12 @@ export function SettingsView({
               <LearnMore doc="ai/providers" />
             </>
           ),
-          content: <AiSettingsForm initial={ai} aiInBrowser={aiInBrowser} />,
+          content: (
+            <>
+              <AiSettingsForm initial={ai} aiInBrowser={aiInBrowser} />
+              <AiUsage usage={aiUsage} />
+            </>
+          ),
         },
         mcp && {
           id: "agents",

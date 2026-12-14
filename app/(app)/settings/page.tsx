@@ -5,6 +5,8 @@ import { Suspense } from "react";
 import { BackToGuide } from "@/components/app/back-to-guide";
 import { PageHeader } from "@/components/app/page-header";
 import { getAiConfig, getMySettingsRow } from "@/lib/ai/config";
+import { aiUsageView, NO_AI_USAGE, readAiUsage } from "@/lib/ai/usage";
+import { getDb } from "@/lib/db";
 import { hasPlanScope, isSignedIn, readAccount } from "@/lib/chatgpt/account";
 import { getMyFollowedCompanies } from "@/lib/companies/data";
 import { desktopJobSpy } from "@/lib/desktop/jobspy";
@@ -69,7 +71,7 @@ async function SettingsContent() {
   const showJobSpy = Boolean(jobSpyUrl);
   const user = await getCurrentUser();
   const desktop = desktopJobSpy();
-  const [row, active, reachable, companies, { profile }, mcpUrl, chatgpt, appUpdate] = await Promise.all([
+  const [row, active, reachable, companies, { profile }, mcpUrl, chatgpt, appUpdate, usage] = await Promise.all([
     getMySettingsRow(),
     getAiConfig(),
     showJobSpy ? jobSpyReachable() : false,
@@ -79,6 +81,10 @@ async function SettingsContent() {
     readAccount(user.id),
     // Desktop app only (null elsewhere); a slow or missing answer just leaves the section out.
     askForUpdate("state").catch(() => null),
+    // A summary that can't be read leaves the usage block out rather than failing Settings.
+    getDb()
+      .then((db) => readAiUsage(db, user.id))
+      .catch((error) => (console.warn("[settings] couldn't read AI usage", error), NO_AI_USAGE)),
   ]);
 
   return (
@@ -95,6 +101,7 @@ async function SettingsContent() {
       jobSpy={showJobSpy ? { enabled: Boolean(row?.jobspyEnabled), reachable } : null}
       desktopJobSpy={desktop && !showJobSpy ? { jobspy: desktop, enabled: Boolean(row?.jobspyEnabled) } : null}
       appUpdate={appUpdate}
+      aiUsage={aiUsageView(usage, active)}
       profilePrompt={row?.profilePrompt ?? null}
       cvPrompt={row?.cvPrompt ?? null}
       coverLetterPrompt={row?.coverLetterPrompt ?? null}

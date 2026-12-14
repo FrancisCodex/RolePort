@@ -42,11 +42,19 @@ Every AI feature then uses your plan: evaluations, tailored CVs, cover letters, 
 
 **Usage.** RolePort's requests count against your plan. See them, and set a limit for RolePort, in [ChatGPT's usage settings](https://chatgpt.com/settings/usage). When the limit is used up, RolePort says so instead of failing, and works again once ChatGPT allows it.
 
+OpenAI doesn't tell apps how much of your plan is left, so RolePort can't show that. **Settings → AI provider → Usage** shows what RolePort itself has asked for instead (see below).
+
 **Signing out.** **Sign out** in Settings tells OpenAI to end the sign-in and turns AI off. You can also disconnect RolePort in ChatGPT's settings; RolePort notices the next time it uses AI and asks you to sign in again.
 
 **Where your sign-in goes.** Like API keys, the sign-in is encrypted before it's saved on your server and never sent to the browser. Backups don't include it.
 
 **On a remote server (a VPS).** The sign-in has to finish on the computer RolePort runs on, so it doesn't work yet when RolePort runs somewhere else. Use an API key there, or [connect an AI agent](/docs/ai/agents).
+
+## How much RolePort has used
+
+With a hosted provider (Claude, your ChatGPT plan, OpenAI, OpenRouter, Groq or a custom server on another computer), **Settings → AI provider → Usage** counts RolePort's AI requests today, in the past 7 days and in the past 30 days, by feature (evaluations, tailored CVs, cover letters…) and by model, with the tokens used when the provider reports them. Local models aren't counted, since they cost nothing. The history stays on your server, or in your browser in Lite, for 90 days.
+
+It's RolePort's own count, not your balance: providers don't tell apps how much credit or plan usage is left. Your provider's dashboard shows that, and for a ChatGPT plan, so do [ChatGPT's usage settings](https://chatgpt.com/settings/usage).
 
 ## Advanced options
 

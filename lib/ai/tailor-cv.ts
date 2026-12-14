@@ -205,6 +205,7 @@ export async function tailorCv(
   config: AiConfig,
 ): Promise<{ content: CvContent; tailoring: Omit<CvTailoring, "model" | "at" | "customPrompt"> }> {
   const raw = await generateStructured({
+    task: "tailor-cv",
     system: cvSystemPrompt(input.customPrompt),
     prompt: buildTailorPrompt(input),
     schema: tailoredCvSchema,

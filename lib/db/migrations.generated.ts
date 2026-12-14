@@ -214,5 +214,15 @@ export const migrations: MigrationMeta[] = [
     "bps": true,
     "folderMillis": 1793711880802,
     "hash": "50fe71e13a97faf6f82b464c8fff0eeb8d492c7753cc1d2a62dd881c8bb9ad15"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"ai_usage\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"user_id\" text NOT NULL,\n\t\"task\" text NOT NULL,\n\t\"provider\" text NOT NULL,\n\t\"model\" text NOT NULL,\n\t\"input_tokens\" integer,\n\t\"output_tokens\" integer,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);\n",
+      "\nALTER TABLE \"ai_usage\" ADD CONSTRAINT \"ai_usage_user_id_user_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"user\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "\nCREATE INDEX \"ai_usage_user_time_idx\" ON \"ai_usage\" USING btree (\"user_id\",\"created_at\");"
+    ],
+    "bps": true,
+    "folderMillis": 1797265184381,
+    "hash": "c2f42d6d6d3ba65edd55979c697c008a96243c49c0aec8a335d30c3e3a909f4b"
   }
 ];

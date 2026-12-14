@@ -112,6 +112,7 @@ export async function writeCoverLetter(
   config: AiConfig,
 ): Promise<{ content: LetterContent; review: Omit<LetterReview, "model" | "at" | "customPrompt"> }> {
   const raw = await generateStructured({
+    task: "cover-letter",
     system: letterSystemPrompt(input.customPrompt),
     prompt: buildLetterPrompt(input),
     schema: coverLetterSchema,

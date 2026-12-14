@@ -426,6 +426,30 @@ export const chatgptAccount = pgTable("chatgpt_account", {
   ...timestamps,
 });
 
+/**
+ * One row per finished AI request to a hosted provider (lib/ai/usage.ts), for Settings → AI
+ * provider's usage summary. Local models aren't recorded. Kept for 90 days. Token counts are
+ * null when the provider doesn't report them.
+ */
+export const aiUsage = pgTable(
+  "ai_usage",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** What it was for: "evaluate", "tailor-cv", … (AiTask). */
+    task: text("task").notNull(),
+    /** "anthropic", "chatgpt", or the OpenAI-compatible server's host (api.openai.com, openrouter.ai…). */
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("ai_usage_user_time_idx").on(t.userId, t.createdAt)],
+);
+
 /** Per-user settings. Secrets are encrypted with lib/secrets.ts and never sent to the browser. */
 export const userSettings = pgTable("user_settings", {
   userId: text("user_id")

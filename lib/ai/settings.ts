@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type * as schema from "@/lib/db/schema";
 import { AI_PRESET_IDS, AI_PRESETS } from "./presets";
+import type { AiUsageRecorder } from "./usage";
 
 /*
  * AI provider settings without storage or secrets handling, shared by the server
@@ -9,7 +10,11 @@ import { AI_PRESET_IDS, AI_PRESETS } from "./presets";
 
 export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
 
-export type AiConfig =
+/**
+ * `onUsage`, when set, hears about each finished request to a hosted provider (lib/ai/usage.ts).
+ * The saved config has it; "Test connection" and the AI agent don't, so those aren't counted.
+ */
+export type AiConfig = (
   | { provider: "anthropic"; apiKey: string; model: string; source: "settings" | "env" }
   | {
       provider: "openai_compatible";
@@ -21,7 +26,8 @@ export type AiConfig =
       source: "settings" | "env";
     }
   | ChatGptConfig
-  | AgentConfig;
+  | AgentConfig
+) & { onUsage?: AiUsageRecorder };
 
 /**
  * The user's ChatGPT plan (Sign in with ChatGPT, lib/chatgpt), self-hosted only. `accessToken`

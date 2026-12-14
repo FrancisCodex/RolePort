@@ -20,6 +20,7 @@ import {
   type AiSettingsInput,
 } from "@/lib/ai/settings";
 import { AiUnavailableError, generateStructured, listModels } from "@/lib/ai/structured";
+import { recordAiUsage } from "@/lib/ai/usage";
 import { MAX_CV_PROMPT } from "@/lib/ai/cv-prompt";
 import { MAX_ANSWER_PROMPT } from "@/lib/ai/answer-prompt";
 import { MAX_INTERVIEWER_PROMPT } from "@/lib/ai/interview-prompt";
@@ -88,7 +89,16 @@ import { requestPersistence } from "./storage";
  */
 
 async function savedAiConfig(db: BrowserDb): Promise<AiConfig | null> {
-  return aiConfigFromRow(await readSettings(db, LOCAL_USER.id), readKey);
+  const config = aiConfigFromRow(await readSettings(db, LOCAL_USER.id), readKey);
+  // Each hosted request is saved for the usage summary in Settings (lib/ai/usage.ts).
+  return config && {
+    ...config,
+    onUsage: (entry) => {
+      void recordAiUsage(db, LOCAL_USER.id, entry)
+        .then(() => invalidate("ai_usage"))
+        .catch((error) => console.warn("[lite] couldn't save AI usage", error));
+    },
+  };
 }
 
 /** Like the server's messages, plus why a model server on this computer couldn't be reached. */

@@ -48,6 +48,7 @@ export async function extractJobFromText(text: string, config: AiConfig): Promis
   const posting = text.replace(/<\/?\s*job_posting\s*>/gi, " ");
   const clipped = posting.length > MAX_PROMPT_CHARS ? `${posting.slice(0, MAX_PROMPT_CHARS)} …[trimmed]` : posting;
   const found = await generateStructured({
+    task: "paste-job",
     config,
     system: SYSTEM,
     prompt: `<job_posting>\n${clipped}\n</job_posting>\n\nCopy this posting's facts into the JSON object. Reply with the JSON object only.`,

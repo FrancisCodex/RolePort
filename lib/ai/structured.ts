@@ -5,6 +5,7 @@ import { isLite } from "@/lib/mode";
 import { isLocalUrl } from "./local-server";
 import { chatGptErrorMessage, ResponsesError, streamResponse } from "./responses-stream";
 import type { AgentConfig, AiConfig, ChatGptConfig } from "./settings";
+import { type AiTask, usageProvider } from "./usage";
 
 /*
  * Structured model calls on any provider, given its config. Runs on the server
@@ -31,14 +32,44 @@ export type StructuredRequest<Schema extends z.ZodType> = {
    */
   limits?: { text: number; list: number; fields?: Record<string, number> };
   config: AiConfig;
+  /** What the request is for, in the usage summary (lib/ai/usage.ts). */
+  task?: AiTask;
 };
+
+/** Tokens a request used over all its attempts, when the provider reports them. */
+type Tally = { input: number | null; output: number | null };
+
+function addTokens(tally: Tally, input: number | null | undefined, output: number | null | undefined) {
+  if (typeof input === "number") tally.input = (tally.input ?? 0) + input;
+  if (typeof output === "number") tally.output = (tally.output ?? 0) + output;
+}
 
 /** One model call that returns JSON validated against `schema`, on the given provider. */
 export async function generateStructured<Schema extends z.ZodType>(req: StructuredRequest<Schema>): Promise<z.infer<Schema>> {
   const { config } = req;
   if (config.provider === "agent") return agentStructured(config, req);
-  if (config.provider === "chatgpt") return chatGptStructured(config, req);
-  return config.provider === "anthropic" ? anthropicStructured(config, req) : openAiCompatibleStructured(config, req);
+  const tally: Tally = { input: null, output: null };
+  const result =
+    config.provider === "chatgpt"
+      ? await chatGptStructured(config, req, tally)
+      : config.provider === "anthropic"
+        ? await anthropicStructured(config, req, tally)
+        : await openAiCompatibleStructured(config, req, tally);
+  // Count hosted requests only: local models cost nothing. Counting never fails the request.
+  if (config.onUsage && !isLocalModel(config)) {
+    try {
+      config.onUsage({
+        task: req.task ?? "other",
+        provider: usageProvider(config),
+        model: config.model,
+        inputTokens: tally.input,
+        outputTokens: tally.output,
+      });
+    } catch (error) {
+      console.warn("[ai] couldn't record usage", error);
+    }
+  }
+  return result;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -88,6 +119,7 @@ const SUPPORTS_EFFORT = /^claude-(opus|sonnet-5|fable|haiku-5|mythos)/;
 async function anthropicStructured<Schema extends z.ZodType>(
   config: Extract<AiConfig, { provider: "anthropic" }>,
   { system, prompt, schema, effort = "medium" }: StructuredRequest<Schema>,
+  tally: Tally,
 ): Promise<z.infer<Schema>> {
   const client = anthropic(config.apiKey);
   const response = await client.beta.messages.parse({
@@ -103,6 +135,7 @@ async function anthropicStructured<Schema extends z.ZodType>(
     system,
     messages: [{ role: "user", content: prompt }],
   });
+  addTokens(tally, response.usage?.input_tokens, response.usage?.output_tokens);
 
   if (response.stop_reason === "refusal") {
     throw new Error("Claude declined this request. Try editing the input and running it again.");
@@ -187,6 +220,7 @@ async function chatCompletion(
 async function openAiCompatibleStructured<Schema extends z.ZodType>(
   config: Extract<AiConfig, { provider: "openai_compatible" }>,
   { system, prompt, schema, limits }: StructuredRequest<Schema>,
+  tally: Tally,
 ): Promise<z.infer<Schema>> {
   const jsonSchema = toStrictJsonSchema(schema, isLocalModel(config) ? limits : undefined);
   const schemaFormat = { type: "json_schema", json_schema: { name: "result", strict: true, schema: jsonSchema } };
@@ -214,7 +248,11 @@ async function openAiCompatibleStructured<Schema extends z.ZodType>(
       throw new Error(`The AI provider responded ${res.status}${body ? `: ${body.slice(0, 200)}` : ""}`);
     }
 
-    const data = (await res.json()) as { choices?: { message?: { content?: string | null }; finish_reason?: string }[] };
+    const data = (await res.json()) as {
+      choices?: { message?: { content?: string | null }; finish_reason?: string }[];
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    addTokens(tally, data.usage?.prompt_tokens, data.usage?.completion_tokens);
     const content = data.choices?.[0]?.message?.content ?? "";
     if (data.choices?.[0]?.finish_reason === "length" && isLocalModel(config)) {
       // Asking again with the runaway reply attached would only make the next one longer.
@@ -254,6 +292,7 @@ const chatGptUnsupported = new Set<"text" | "reasoning">();
 async function chatGptStructured<Schema extends z.ZodType>(
   config: ChatGptConfig,
   { system, prompt, schema, effort = "medium" }: StructuredRequest<Schema>,
+  tally: Tally,
 ): Promise<z.infer<Schema>> {
   const jsonSchema = toStrictJsonSchema(schema);
   const input: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: prompt }];
@@ -270,7 +309,7 @@ async function chatGptStructured<Schema extends z.ZodType>(
         input,
         ...(withFormat ? { text: { format: { type: "json_schema", name: "result", strict: true, schema: jsonSchema } } } : {}),
         ...(withReasoning ? { reasoning: { effort } } : {}),
-      });
+      }, (usage) => addTokens(tally, usage.input_tokens, usage.output_tokens));
     } catch (error) {
       if (!(error instanceof ResponsesError)) throw error;
       const refused = error.code === "subscription_sharing_unsupported_capability" || error.status === 400 ? (error.param ?? "") : "";

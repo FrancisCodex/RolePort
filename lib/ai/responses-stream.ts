@@ -20,7 +20,10 @@ export class ResponsesError extends Error {
 }
 
 /** POST /v1/responses and return the streamed output text. */
-export async function streamResponse(accessToken: string, body: Record<string, unknown>): Promise<string> {
+/** Token counts, if OpenAI includes them in `response.completed` (its docs don't say). */
+export type ResponseUsage = { input_tokens?: number; output_tokens?: number };
+
+export async function streamResponse(accessToken: string, body: Record<string, unknown>, onUsage?: (usage: ResponseUsage) => void): Promise<string> {
   const res = await fetch(RESPONSES_URL, {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "text/event-stream" },
@@ -36,20 +39,25 @@ export async function streamResponse(accessToken: string, body: Record<string, u
     const error = parsed.error;
     throw new ResponsesError(error?.code ?? `http_${res.status}`, error?.param ?? null, error?.message ?? parsed.detail ?? text.slice(0, 200), res.status);
   }
-  return readResponseStream(res.body);
+  return readResponseStream(res.body, onUsage);
 }
 
 type StreamEvent = {
   type?: string;
   delta?: string;
-  response?: { error?: { code?: string; param?: string; message?: string } | null; incomplete_details?: { reason?: string } | null; output?: unknown[] };
+  response?: {
+    error?: { code?: string; param?: string; message?: string } | null;
+    incomplete_details?: { reason?: string } | null;
+    output?: unknown[];
+    usage?: ResponseUsage | null;
+  };
   code?: string;
   param?: string;
   message?: string;
 };
 
 /** Reads server-sent events until `response.completed`; throws on `response.failed`, `response.incomplete` or an early end. */
-export async function readResponseStream(stream: ReadableStream<Uint8Array>): Promise<string> {
+export async function readResponseStream(stream: ReadableStream<Uint8Array>, onUsage?: (usage: ResponseUsage) => void): Promise<string> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -74,6 +82,7 @@ export async function readResponseStream(stream: ReadableStream<Uint8Array>): Pr
         return false;
       case "response.completed":
         if (!text) text = outputText(event.response?.output);
+        if (event.response?.usage) onUsage?.(event.response.usage);
         return true;
       case "response.failed": {
         const error = event.response?.error;

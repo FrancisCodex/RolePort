@@ -10,6 +10,7 @@ import { aiSettingsView } from "@/app/(app)/settings/view";
 import { toOnboardingData } from "@/app/(onboarding)/welcome/onboarding-data";
 import type { OnboardingData } from "@/app/(onboarding)/welcome/onboarding-flow";
 import { aiConfigFromRow } from "@/lib/ai/settings";
+import { aiUsageView, NO_AI_USAGE, readAiUsage, type AiUsageView } from "@/lib/ai/usage";
 import { readCvPage, type CvPageData } from "@/lib/cv/tailor";
 import { readLetterPage, type LetterPageData } from "@/lib/letter/letter";
 import { readInterview, readInterviewList, readInterviewProgress, readInterviewSetup } from "@/lib/interview/sessions";
@@ -152,15 +153,19 @@ export async function loadSettings(): Promise<{
   interviewPrompt: string | null;
   emailPrompt: string | null;
   followUpRules: FollowUpRules;
+  aiUsage: AiUsageView;
 }> {
   const db = await getBrowserDb();
-  const [row, companies, { profile }] = await Promise.all([
+  const [row, companies, { profile }, usage] = await Promise.all([
     readSettings(db, LOCAL_USER.id),
     readFollowedCompanies(db, LOCAL_USER.id),
     readProfile(db, await me(db)),
+    readAiUsage(db, LOCAL_USER.id).catch(() => NO_AI_USAGE),
   ]);
+  const active = aiConfigFromRow(row, readKey);
   return {
-    ai: aiSettingsView(row, readKey, aiConfigFromRow(row, readKey)),
+    aiUsage: aiUsageView(usage, active),
+    ai: aiSettingsView(row, readKey, active),
     rapidApiKeyHint: maskSecret(readKey(row?.rapidApiKeyEnc)),
     companies: companies.map(followedCompanyView),
     countries: [profile.country, ...profile.targetCountries],
