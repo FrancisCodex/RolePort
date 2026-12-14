@@ -357,11 +357,20 @@ function Stat({ label, value }: { label: string; value: ReactNode }) {
 
 /* Privacy -------------------------------------------------------------------- */
 
+// `account` is how a hosted provider is paid for, shown on its node and under the connector.
 const PROVIDERS = [
-  { id: "ollama", label: "Ollama", note: "A free model on your computer", local: true, icon: Cpu },
-  { id: "claude", label: "Claude", note: "Anthropic, with your API key", local: false, icon: Bot },
-  { id: "openai", label: "OpenAI", note: "Or any compatible API, your key", local: false, icon: Cloud },
-  { id: "none", label: "No AI", note: "Matching still works, offline", local: true, icon: ShieldCheck },
+  { id: "ollama", label: "Ollama", note: "A free model on your computer", local: true, icon: Cpu, account: "" },
+  { id: "claude", label: "Claude", note: "Anthropic, with your API key", local: false, icon: Bot, account: "key" },
+  {
+    id: "chatgpt",
+    label: "ChatGPT",
+    note: "Sign in with your ChatGPT account and use your plan, no API key needed (self-hosted and desktop)",
+    local: false,
+    icon: Sparkles,
+    account: "plan",
+  },
+  { id: "openai", label: "OpenAI", note: "Or any compatible API, your key", local: false, icon: Cloud, account: "key" },
+  { id: "none", label: "No AI", note: "Matching still works, offline", local: true, icon: ShieldCheck, account: "" },
 ] as const;
 
 function PrivacyDemo() {
@@ -378,7 +387,9 @@ function PrivacyDemo() {
       <provider.icon className="size-4 text-brand" strokeWidth={1.75} />
       <span>
         <span className="block text-xs font-medium">{provider.label}</span>
-        <span className="block text-[10px] text-subtle">{provider.local ? "Runs locally" : "Your key, your account"}</span>
+        <span className="block text-[10px] text-subtle">
+          {provider.local ? "Runs locally" : provider.account === "plan" ? "Your ChatGPT plan" : "Your key, your account"}
+        </span>
       </span>
     </motion.div>
   );
@@ -422,7 +433,9 @@ function PrivacyDemo() {
               <Connector />
               <div className="flex flex-col items-center gap-1.5 sm:w-44">
                 {aiNode}
-                <p className="text-center text-[10px] text-subtle">Only the job and your profile, sent with your key</p>
+                <p className="text-center text-[10px] text-subtle">
+                  {provider.account === "plan" ? "Only the job and your profile, on your ChatGPT plan" : "Only the job and your profile, sent with your key"}
+                </p>
               </div>
             </>
           ) : (

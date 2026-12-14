@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DocMarkdown } from "@/components/docs/markdown";
 import { DocsMobileNav, DocsSidebar } from "@/components/docs/docs-nav";
+import { OnThisPage } from "@/components/docs/on-this-page";
 import { allDocs, getDoc, type Doc } from "@/lib/docs/content";
 import { DOC_SLUGS, docHref, docSection } from "@/lib/docs/nav";
 import { formatDocDate, splitSections } from "@/lib/docs/parse";
@@ -84,15 +85,7 @@ export default async function DocPage({ params }: Props) {
       {contents.length > 0 && (
         <aside className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-52 shrink-0 overflow-y-auto py-12 xl:block">
           <p className="pb-2 text-[11px] font-medium text-subtle">On this page</p>
-          <ul className="flex flex-col gap-1.5 border-l border-border">
-            {contents.map((s) => (
-              <li key={s.id}>
-                <a href={`#${s.id}`} className={cn("block text-[13px] text-muted hover:text-fg", s.level === 2 ? "pl-3" : "pl-6")}>
-                  {s.title}
-                </a>
-              </li>
-            ))}
-          </ul>
+          <OnThisPage sections={contents.map(({ id, title, level }) => ({ id, title, level }))} />
         </aside>
       )}
     </div>
