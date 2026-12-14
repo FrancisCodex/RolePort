@@ -19,12 +19,12 @@ Each step ships on its own branch and works in self-hosted and Lite, unless it s
 | 4. Documentation page (`/docs`) with search | ✅ Done (screenshots still to add) | `feat/docs-page` |
 | MCP server | ✅ Done, and the agent can do the AI writing (merged in #24; still to try: Claude Desktop itself, a real agent model) | `feat/mcp-server` |
 | MCP: Interview Coach tools and ready-made prompts | ✅ Built | `feat/mcp-coach-and-prompts` |
-| Sign in with ChatGPT: a ChatGPT plan as RolePort's AI | 🧪 Built, being tried with a real ChatGPT account (see "Check first") | `feat/chatgpt-sign-in` |
+| Sign in with ChatGPT: a ChatGPT plan as RolePort's AI | ✅ Done: signed in and connected with a real ChatGPT account. Also a usage summary and limits that protect the user's AI credit (still to try: a full day of features, a used-up weekly cap) | `feat/chatgpt-sign-in` |
 | 5A. Desktop app: install and run RolePort with no setup | 🧪 Built, installer still to try on a clean PC | `feat/desktop-app` |
 | 5B. Desktop app: LinkedIn, Indeed and more without Python or Docker | 🧪 Built, JobSpy released (jobspy-1.4.0); ships in v0.1.1 | `feat/desktop-app` |
 | 5C. Desktop app: job scout, apply assistant | After 5B | — |
 
-**Next up: trying Sign in with ChatGPT with a real ChatGPT account** (it's built), so people with a ChatGPT plan but no API key or capable computer can use RolePort's AI. Then 5C, the desktop app's job scout and apply assistant. Everything marked ✅ Done is finished.
+**Next up: 5C, the desktop app's job scout and apply assistant.** Sign in with ChatGPT is done, so people with a ChatGPT plan but no API key or capable computer can use RolePort's AI. Everything marked ✅ Done is finished.
 
 ---
 
@@ -292,7 +292,7 @@ Two gaps after the MCP server: an agent couldn't run a mock interview (it could 
 
 **Still to try:** a real interview in Claude Code and Claude Desktop, with RolePort's AI and with the agent writing; whether Codex and Cursor show the prompts.
 
-## Sign in with ChatGPT 🧪 Built
+## Sign in with ChatGPT ✅ Done
 
 Many job seekers pay for ChatGPT Plus or Pro but have no API key and no computer that runs a good local model. OpenAI's **Sign in with ChatGPT** lets an app's AI requests count against the user's ChatGPT plan instead of an API key, and it's open to **open-source, locally hosted apps** with no approval or client secret. That describes self-hosted RolePort. Branch: `feat/chatgpt-sign-in`.
 
@@ -329,9 +329,11 @@ Docs re-read on 2026-11-03; they now cover the refresh and revoke requests, the 
 - **Sign-in** (`lib/chatgpt/oauth.ts`): the authorize URL, code exchange, ID-token check with `jose` against OpenAI's JWKS (issuer, audience = issued client ID, nonce), refresh (`grant_type=refresh_token`, no scope), revoke (endpoint from the discovery document) and the model list (`models[]`, `visibility == "list"`). Reauthorization sends the saved client ID, `id_token_hint` and `login_hint`; **Use your ChatGPT plan** after a declined consent adds `prompt=consent`.
 - **Storage** (`lib/chatgpt/account.ts`, table `chatgpt_account`, migration 0018, `chatgpt` added to the `ai_provider` enum): host ID, issued client ID, verified `sub` and email, and the tokens encrypted with `lib/secrets.ts`. The sign-in in progress (state, nonce, PKCE verifier) is kept there too, encrypted, because the callback arrives at `127.0.0.1` while the user opened `localhost`: different sites, so no shared cookie. Refreshes run one at a time per user, five minutes before expiry; a terminal refresh error clears the tokens (keeping client and host IDs) and Settings asks to sign in again. Backups don't include the table.
 - **Callback** (`app/api/chatgpt/callback/route.ts`): checks `state`, handles `access_denied`, rejects a different `client_id` on reauthorization, exchanges the code, verifies the ID token, saves, checks the plan scope, picks the account's first model (or keeps the saved one) and sends the browser back to Settings.
-- **Calls** (`lib/ai/structured.ts` → `lib/ai/responses-stream.ts`): `POST /v1/responses` with `store: false`, `stream: true`, `instructions` and the whole conversation in `input`, a strict JSON schema in `text.format` and `reasoning.effort`. If the route refuses either (`subscription_sharing_unsupported_capability` or a 400 naming `text…`/`reasoning…`), it's dropped for as long as the server runs and the schema goes in the instructions instead; replies that don't match the schema get the same "reply again" turn as local models. Every `subscription_sharing_*` code becomes a plain sentence; the used-up limit links to ChatGPT's usage settings, and nothing retries in a loop.
+- **Calls** (`lib/ai/structured.ts` → `lib/ai/responses-stream.ts`): `POST /v1/responses` with `store: false`, `stream: true`, `instructions` and the whole conversation in `input`, a strict JSON schema in `text.format` and `reasoning.effort`. If the route refuses either (`subscription_sharing_unsupported_capability` or a 400 naming `text…`/`reasoning…`), it's dropped for that model for six hours and the schema goes in the instructions instead; replies that don't match the schema get the same "reply again" turn as local models. Every `subscription_sharing_*` code becomes a plain sentence; the used-up limit links to ChatGPT's usage settings, and nothing retries in a loop.
 - **Settings** (`app/(app)/settings/chatgpt-sign-in.tsx`): a **ChatGPT** tile next to Claude (self-hosted only), **Continue with ChatGPT** (`data-oai-siwc-button`), the account's models, **Test connection**, **Save**, **Sign out**, "Using ChatGPT plan" with **Manage usage**, and the one-time "You're using your ChatGPT plan" dialog with **Got it**. Starting a sign-in from an address that isn't `localhost`/`127.0.0.1` says to open RolePort on the computer it runs on.
-- **Not done yet:** the ChatGPT logo on the button (OpenAI's `chatgpt-logo-white.svg` asset), and everything under **Check first** that needs a real account.
+- **Tried with a real account (2026-12-15):** sign-in, consent, the model list and **Test connection** (a structured JSON reply) all work.
+- **Usage and limits:** OpenAI has no API for how much of a plan is left, so **Settings → AI provider → Usage** counts RolePort's own hosted requests (`lib/ai/usage.ts`, table `ai_usage`, migration 0019) next to **Manage usage**. Hosted AI also stops at a daily limit (300 in 24 hours by default, changeable, migration 0020), agents get 20 AI answers a minute, and retries, double clicks, duplicate work and runs left going after leaving a page no longer spend extra requests. For every hosted provider, not just ChatGPT.
+- **Not done yet:** the ChatGPT logo on the button (OpenAI's `chatgpt-logo-white.svg` asset); whether this route accepts `text.format` and `reasoning.effort` or RolePort fell back (either way it works); trying a Free or Go plan; a day of real use (evaluations, CVs, emails, the Coach); and what a used-up weekly cap looks like.
 
 **Done when:** on a self-hosted install with no API key, a user with a ChatGPT plan signs in from Settings, picks a model, evaluates a job, tailors a CV and drafts an email, and sees RolePort's usage in ChatGPT's usage settings; signing out (and disconnecting in ChatGPT) stops it; an exhausted weekly cap shows a clear message instead of an error.
 
