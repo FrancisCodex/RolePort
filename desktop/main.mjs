@@ -3,7 +3,7 @@
 // scripts/prepare-server.mjs puts in ./server (in the installed app: resources/server).
 import { app, BrowserWindow, dialog, shell, utilityProcess } from "electron";
 import { spawn, spawnSync } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync } from "node:fs";
+import { appendFileSync, createWriteStream, existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -90,6 +90,15 @@ function dataPaths() {
   mkdirSync(logs, { recursive: true });
   // lib/secrets.ts keeps the encryption key next to the database folder: data/secret.key.
   return { pglite: path.join(data, "pglite"), log: path.join(logs, "server.log") };
+}
+
+/** Adds a line from the app itself (not the server) to the server's log. */
+function appLog(line) {
+  try {
+    appendFileSync(dataPaths().log, `${new Date().toISOString()} [app] ${line}\n`);
+  } catch {
+    // Logging must never stop the app.
+  }
 }
 
 function startServer(port) {
@@ -267,9 +276,82 @@ function createWindow() {
     event.preventDefault();
     openOutside(url);
   });
+  watchPageLoads(win);
+
   // The page asks for the microphone (dictation) itself, with its own explanation first.
   win.webContents.session.setPermissionRequestHandler((contents, permission, callback) => {
     callback(isApp(contents.getURL()) && ["media", "clipboard-sanitized-write", "notifications"].includes(permission));
+  });
+}
+
+/** How often a page that's loading is asked how it's doing, and how long it may take to answer or start. */
+const LOAD_PING_MS = 2_000;
+const LOAD_ANSWER_MS = 5_000;
+const LOAD_START_MS = 20_000;
+const MAX_LOAD_RETRIES = 3;
+
+/**
+ * Loads a page again when it got stuck while loading. On a new install's first launch (nothing
+ * cached yet) an app page sometimes froze for good while starting: a white window, one CPU core busy
+ * and memory growing without end, inside Chromium where no page code runs. Less often it loaded but
+ * React never started, leaving a placeholder. Loading the page again works. So after each page
+ * loads, ask it every few seconds until React has started in it (components/app/ready-mark.tsx):
+ * no answer at all means it froze, so end its process and load it again; answers but no start in
+ * time means it's stuck, so load it again.
+ */
+function watchPageLoads(window) {
+  const contents = window.webContents;
+  let retries = 0;
+  let load = 0;
+  let stuckUrl = null;
+
+  const reloadStuck = () => {
+    if (!stuckUrl || window.isDestroyed()) return;
+    const url = stuckUrl;
+    stuckUrl = null;
+    void contents.loadURL(url);
+  };
+
+  contents.on("did-finish-load", () => {
+    const url = contents.getURL();
+    if (!origin || !url.startsWith(origin)) return;
+    const mine = ++load;
+    const startBy = Date.now() + LOAD_START_MS;
+    const retry = (what, crash) => {
+      if (retries >= MAX_LOAD_RETRIES) return;
+      retries += 1;
+      load += 1;
+      appLog(`The page ${what} while loading (${new URL(url).pathname}); loading it again (${retries} of ${MAX_LOAD_RETRIES}).`);
+      if (!crash) return void contents.loadURL(url);
+      stuckUrl = url;
+      contents.forcefullyCrashRenderer();
+    };
+    const ping = async () => {
+      if (mine !== load || window.isDestroyed()) return;
+      const answer = await Promise.race([
+        contents.executeJavaScript("document.documentElement.dataset.ready === '1'").then(
+          (ready) => (ready ? "ready" : "loading"),
+          () => "loading",
+        ),
+        new Promise((resolve) => setTimeout(() => resolve("none"), LOAD_ANSWER_MS)),
+      ]);
+      if (mine !== load || window.isDestroyed() || answer === "ready") return;
+      if (answer === "none") return retry("froze", true);
+      if (Date.now() > startBy) return retry("never started", false);
+      setTimeout(ping, LOAD_PING_MS);
+    };
+    setTimeout(ping, LOAD_PING_MS);
+  });
+
+  // After the frozen page's process ends (or any page process dies unexpectedly), load it again.
+  contents.on("render-process-gone", (_event, details) => {
+    if (stuckUrl) return void setTimeout(reloadStuck, 300);
+    if (details.reason !== "clean-exit" && !quitting && retries < MAX_LOAD_RETRIES && origin) {
+      retries += 1;
+      appLog(`The page stopped (${details.reason}); loading it again.`);
+      const url = contents.getURL();
+      setTimeout(() => !window.isDestroyed() && void contents.loadURL(url.startsWith(origin) ? url : `${origin}/home`), 300);
+    }
   });
 }
 
