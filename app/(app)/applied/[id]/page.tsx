@@ -1,9 +1,7 @@
-import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { BackToJobs } from "@/components/jobs/back-to-jobs";
+import { JobsBackLink } from "@/components/jobs/jobs-back-link";
 import { isAiConfigured } from "@/lib/ai/config";
 import { getMyApplicationKit } from "@/lib/documents/data";
 import { getMyApplication } from "@/lib/jobs/data";
@@ -19,13 +17,10 @@ export const metadata: Metadata = { title: "Application" };
 export default function ApplicationPage(props: PageProps<"/applied/[id]">) {
   return (
     <>
-      <nav aria-label="Application navigation" className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <nav aria-label="Application navigation" className="mb-6">
         <Suspense>
-          <BackToJobs />
+          <JobsBackLink defaultDestination="/applied" />
         </Suspense>
-        <Link href="/applied" className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-fg">
-          <ArrowLeft className="size-4" /> Back to applied jobs
-        </Link>
       </nav>
       <Suspense fallback={<div className="h-96 animate-pulse rounded-xl bg-surface-3" />}>
         {/* Lite reads the id in the browser (useParams), so the page shell still prerenders. */}

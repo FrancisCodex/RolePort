@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { BackToJobs } from "@/components/jobs/back-to-jobs";
 import { JobDetailView } from "@/components/jobs/job-detail";
+import { JobsBackLink } from "@/components/jobs/jobs-back-link";
 import { isAiConfigured } from "@/lib/ai/config";
 import { getJob } from "@/lib/jobs/data";
 import { sourceCredit } from "@/lib/jobs/sources/credits";
@@ -17,7 +17,7 @@ export default function JobPage(props: PageProps<"/jobs/[id]">) {
     <>
       <div className="mb-6">
         <Suspense>
-          <BackToJobs alwaysShow />
+          <JobsBackLink />
         </Suspense>
       </div>
       <Suspense fallback={<div className="h-96 animate-pulse rounded-xl bg-surface-3" />}>
