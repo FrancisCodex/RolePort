@@ -310,7 +310,7 @@ export function CvWorkspace({ data }: { data: CvPageData }) {
         </Section>
       </div>
 
-      <aside className="flex flex-col gap-3 max-lg:order-first lg:sticky lg:top-4 lg:self-start">
+      <aside className="flex min-w-0 flex-col gap-3 max-lg:order-first lg:sticky lg:top-4 lg:self-start">
         <TailorCard data={data} tailoring={tailoring} pending={tailoringNow} error={aiError} onTailor={tailor} />
         {tailoring && <ResultCard tailoring={tailoring} />}
         <AtsCard ats={ats} busy={pdfBusy === "check"} onCheck={() => void makePdf("check")} disabled={pdfBusy !== null || tailoringNow} />
@@ -444,8 +444,8 @@ function ResultCard({ tailoring }: { tailoring: CvTailoring }) {
             <p className="mb-1.5 text-xs font-medium text-muted">Posting keywords in your CV</p>
             <div className="flex flex-wrap gap-1">
               {tailoring.keywordsCovered.map((k) => (
-                <Badge key={k} tone="success">
-                  <Check /> {k}
+                <Badge key={k} tone="success" className="max-w-full items-start wrap-anywhere whitespace-normal">
+                  <Check className="mt-[3px] shrink-0" /> <span>{k}</span>
                 </Badge>
               ))}
             </div>
@@ -456,7 +456,7 @@ function ResultCard({ tailoring }: { tailoring: CvTailoring }) {
             <p className="mb-1.5 text-xs font-medium text-muted">Asked for, but not in your profile</p>
             <div className="flex flex-wrap gap-1">
               {tailoring.keywordsMissing.map((k) => (
-                <Badge key={k}>{k}</Badge>
+                <Badge key={k} className="max-w-full wrap-anywhere whitespace-normal">{k}</Badge>
               ))}
             </div>
             <p className="mt-1.5 text-xs text-subtle">If you do have any of these, add them to your profile and tailor again.</p>

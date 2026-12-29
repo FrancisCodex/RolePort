@@ -1,9 +1,8 @@
-import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { JobDetailView } from "@/components/jobs/job-detail";
+import { JobsBackLink } from "@/components/jobs/jobs-back-link";
 import { isAiConfigured } from "@/lib/ai/config";
 import { getJob } from "@/lib/jobs/data";
 import { sourceCredit } from "@/lib/jobs/sources/credits";
@@ -16,9 +15,11 @@ export const metadata: Metadata = { title: "Job" };
 export default function JobPage(props: PageProps<"/jobs/[id]">) {
   return (
     <>
-      <Link href="/jobs" className="mb-6 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-fg">
-        <ArrowLeft className="size-4" /> Back to jobs
-      </Link>
+      <div className="mb-6">
+        <Suspense>
+          <JobsBackLink />
+        </Suspense>
+      </div>
       <Suspense fallback={<div className="h-96 animate-pulse rounded-xl bg-surface-3" />}>
         {/* Lite reads the id in the browser (useParams), so the page shell still prerenders. */}
         {isLite ? <LiteJob /> : <JobDetail params={props.params} />}

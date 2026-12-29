@@ -12,6 +12,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { applyToJob, evaluateJob, followCompany, readPastedJob, savePastedJob } from "@/lib/client/mutations";
 import { useOneAtATime } from "@/lib/client/use-one-at-a-time";
+import { jobsSearchFromLocation, withJobsSearch } from "@/lib/jobs/application-navigation";
 import { EMPLOYMENT_LABEL, WORK_SETUP_LABEL } from "@/lib/jobs/format";
 import { MAX_PASTE_CHARS, type PasteReview, type PastedJob } from "@/lib/jobs/paste/types";
 import { cn } from "@/lib/utils";
@@ -228,6 +229,7 @@ function ReviewForm({
   const closed = review.check?.status === "closed";
 
   async function finish(action: Exclude<Busy, null>) {
+    const jobsSearch = jobsSearchFromLocation(window.location.pathname, new URLSearchParams(window.location.search));
     setBusy(action);
     setError(null);
     const saved = await savePastedJob(job, review.check);
@@ -243,7 +245,7 @@ function ReviewForm({
         return setError({ text: applied.error, jobId });
       }
       onDone();
-      return router.push(`/applied/${applied.data.applicationId}`);
+      return router.push(withJobsSearch(`/applied/${applied.data.applicationId}`, jobsSearch));
     }
     if (action === "evaluate") {
       const evaluated = await evaluateJob(jobId);

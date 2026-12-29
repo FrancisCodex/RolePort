@@ -1,7 +1,9 @@
 "use client";
 
 import { Maximize2, X } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
+import { withJobsSearch } from "@/lib/jobs/application-navigation";
 import { cn } from "@/lib/utils";
 
 const DESKTOP = "(min-width: 1280px)";
@@ -24,6 +26,7 @@ export function JobPanel({
   children: ReactNode;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const jobsSearch = useSearchParams().toString();
 
   useEffect(() => {
     if (!drawerOpen || window.matchMedia(DESKTOP).matches) return;
@@ -82,7 +85,7 @@ export function JobPanel({
           </button>
           <span className="hidden pl-1 text-xs font-medium text-muted xl:block">Job details</span>
           <a
-            href={`/jobs/${jobId}`}
+            href={withJobsSearch(`/jobs/${jobId}`, jobsSearch)}
             className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-fg"
           >
             <Maximize2 className="size-3.5" /> Open full page

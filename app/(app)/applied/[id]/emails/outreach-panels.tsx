@@ -2,6 +2,7 @@
 
 import { BellOff, BellRing, Check, FileText, Mail, Pencil, Plus, Trash2, X } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/fields";
 import { Input, Label } from "@/components/ui/input";
 import { setFollowUpsPaused } from "@/lib/client/mutations";
+import { JOBS_SEARCH_PARAM, withJobsSearch } from "@/lib/jobs/application-navigation";
 import { followUpLabel, type NextFollowUp } from "@/lib/outreach/rules";
 import { EMAIL_INFO, MAX_CONTACTS, type Contact, type EmailKind, type OutreachEdit } from "@/lib/outreach/types";
 import { onDay, type OutreachPageData } from "@/lib/outreach/view";
@@ -241,12 +243,13 @@ export function AttachmentsCard({
   checklist: Record<string, boolean>;
   onChange: (checklist: Record<string, boolean>) => void;
 }) {
+  const jobsSearch = useSearchParams().get(JOBS_SEARCH_PARAM);
   const rows: { key: string; label: string; status?: ReactNode }[] = [
     {
       key: "cv",
       label: "Your CV (PDF)",
       status: (
-        <Link href={`/applied/${applicationId}/cv`} className="text-xs font-medium text-brand-ink hover:underline">
+        <Link href={withJobsSearch(`/applied/${applicationId}/cv`, jobsSearch)} className="text-xs font-medium text-brand-ink hover:underline">
           {attachments.cv === "tailored" ? "Tailored · download" : attachments.cv === "edited" ? "Edited · download" : "Not tailored yet"}
         </Link>
       ),
@@ -255,7 +258,7 @@ export function AttachmentsCard({
       key: "letter",
       label: "Cover letter (PDF)",
       status: (
-        <Link href={`/applied/${applicationId}/cover-letter`} className="text-xs font-medium text-brand-ink hover:underline">
+        <Link href={withJobsSearch(`/applied/${applicationId}/cover-letter`, jobsSearch)} className="text-xs font-medium text-brand-ink hover:underline">
           {attachments.letter ? "Written · download" : "Not written yet"}
         </Link>
       ),
