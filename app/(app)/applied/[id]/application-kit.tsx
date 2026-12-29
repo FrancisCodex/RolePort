@@ -2,6 +2,7 @@
 
 import { BellRing, Check, ChevronRight, Copy, Download, FileText, Loader2, Mail, MessageSquareText, Send, Sparkles, TriangleAlert, Wand2 } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { AgentPrompt } from "@/components/app/agent-prompt";
 import { prepareApplicationPrompt } from "@/lib/mcp/agent-prompts";
 import { useState, type ReactNode } from "react";
@@ -10,6 +11,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { draftLetter, tailorCv } from "@/lib/client/mutations";
 import { cvFileName, renderCvPdf } from "@/lib/cv/pdf";
 import type { CvContent, CvTailoring } from "@/lib/cv/types";
+import { JOBS_SEARCH_PARAM, withJobsSearch } from "@/lib/jobs/application-navigation";
 import { letterFileName, renderLetterPdf } from "@/lib/letter/pdf";
 import { letterText, wordCount, type LetterContent, type LetterReview } from "@/lib/letter/types";
 import type { OutreachSummary } from "@/lib/outreach/outreach";
@@ -33,6 +35,8 @@ type Busy = "cv-ai" | "cv-pdf" | "letter-ai" | "letter-pdf" | null;
  * row links to its own page for the full editor, the checks and the prompt.
  */
 export function ApplicationKit({ applicationId, role, company, kit }: { applicationId: string; role: string; company: string; kit: Kit }) {
+  const jobsSearch = useSearchParams().get(JOBS_SEARCH_PARAM);
+  const applicationPath = `/applied/${applicationId}`;
   const [cv, setCv] = useState<{ content: CvContent; tailoring: CvTailoring | null } | null>(kit.cv && { content: kit.cv.content, tailoring: kit.cv.tailoring });
   const [letter, setLetter] = useState<{ content: LetterContent; review: LetterReview | null } | null>(
     kit.letter && { content: kit.letter.content, review: kit.letter.review },
@@ -151,7 +155,7 @@ export function ApplicationKit({ applicationId, role, company, kit }: { applicat
           <KitRow
             icon={FileText}
             title="Tailored CV"
-            href={`/applied/${applicationId}/cv`}
+            href={withJobsSearch(`${applicationPath}/cv`, jobsSearch)}
             status={
               cv?.tailoring
                 ? `Tailored ${when(cv.tailoring.at)}`
@@ -177,7 +181,7 @@ export function ApplicationKit({ applicationId, role, company, kit }: { applicat
           <KitRow
             icon={Mail}
             title="Cover letter"
-            href={`/applied/${applicationId}/cover-letter`}
+            href={withJobsSearch(`${applicationPath}/cover-letter`, jobsSearch)}
             status={
               letter?.review
                 ? `Drafted ${when(letter.review.at)}, ${wordCount(letter.content.body)} words`
@@ -208,8 +212,8 @@ export function ApplicationKit({ applicationId, role, company, kit }: { applicat
             )}
           </KitRow>
 
-          {kit.questions && <QuestionsRow applicationId={applicationId} data={kit.questions} />}
-          {kit.outreach && <OutreachRow applicationId={applicationId} data={kit.outreach} />}
+          {kit.questions && <QuestionsRow href={withJobsSearch(`${applicationPath}/questions`, jobsSearch)} data={kit.questions} />}
+          {kit.outreach && <OutreachRow path={`${applicationPath}/emails`} jobsSearch={jobsSearch} data={kit.outreach} />}
         </ul>
       )}
 
@@ -312,10 +316,9 @@ function KitRow({
 }
 
 /** The final answers to the form's questions, ready to copy. Adding, rewriting and the prompt live on the questions page. */
-function QuestionsRow({ applicationId, data }: { applicationId: string; data: QuestionsData }) {
+function QuestionsRow({ href, data }: { href: string; data: QuestionsData }) {
   const [copied, setCopied] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const href = `/applied/${applicationId}/questions`;
   const answered = data.items.filter((i) => i.answer.trim());
   const warnings = data.items.reduce((n, i) => n + (i.draft?.warnings.length ? 1 : 0), 0);
 
@@ -379,8 +382,9 @@ function QuestionsRow({ applicationId, data }: { applicationId: string; data: Qu
 }
 
 /** The application email, its variants and the follow-ups: what was sent and what's next. */
-function OutreachRow({ applicationId, data }: { applicationId: string; data: OutreachSummary }) {
-  const href = `/applied/${applicationId}/emails`;
+function OutreachRow({ path, jobsSearch, data }: { path: string; jobsSearch: string | null; data: OutreachSummary }) {
+  const href = withJobsSearch(path, jobsSearch);
+  const draftHref = data.next ? withJobsSearch(`${path}?draft=${data.next.kind}`, jobsSearch) : href;
   return (
     <li className="flex gap-3 px-5 py-3.5">
       <RowIcon icon={Send} done={data.sent > 0} />
@@ -401,7 +405,7 @@ function OutreachRow({ applicationId, data }: { applicationId: string; data: Out
         ) : (
           data.next && (
             <Link
-              href={`${href}?draft=${data.next.kind}`}
+              href={draftHref}
               className={cn("flex items-center gap-1.5 text-xs font-medium hover:underline", data.next.due ? "text-warning" : "text-muted")}
             >
               <BellRing className="size-3.5" /> {data.next.label}: {data.next.when.toLowerCase()}
@@ -409,7 +413,7 @@ function OutreachRow({ applicationId, data }: { applicationId: string; data: Out
           )
         )}
         <div className="flex flex-wrap gap-1.5">
-          <Link href={data.next?.due ? `${href}?draft=${data.next.kind}` : href} className={buttonVariants({ size: "sm", variant: data.next?.due || !data.sent ? "primary" : "secondary" })}>
+          <Link href={data.next?.due ? draftHref : href} className={buttonVariants({ size: "sm", variant: data.next?.due || !data.sent ? "primary" : "secondary" })}>
             {data.next?.due ? "Write the follow-up" : data.sent ? "Open emails" : "Write an email"}
           </Link>
         </div>

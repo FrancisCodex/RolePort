@@ -10,6 +10,8 @@ updated: 2026-11-05
 
 Because the posting is saved, you can still read it after the employer takes it down.
 
+When you open an application from **Jobs**, use **Back to jobs** to keep browsing with the same search filters. **Back to applied jobs** always opens your application list.
+
 ## Your application kit
 
 The kit holds what you'll send:

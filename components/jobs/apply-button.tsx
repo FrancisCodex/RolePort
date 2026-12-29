@@ -2,10 +2,11 @@
 
 import { ArrowRight, Send } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { applyToJob } from "@/lib/client/mutations";
+import { jobsSearchFromLocation, withJobsSearch } from "@/lib/jobs/application-navigation";
 import type { JobListItem } from "@/lib/jobs/queries";
 
 /**
@@ -14,12 +15,13 @@ import type { JobListItem } from "@/lib/jobs/queries";
  */
 export function ApplyButton({ job }: { job: Pick<JobListItem, "id" | "application"> }) {
   const router = useRouter();
+  const jobsSearch = jobsSearchFromLocation(usePathname(), useSearchParams());
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
   if (job.application && job.application.status !== "saved") {
     return (
-      <Link href={`/applied/${job.application.id}`} className={buttonVariants()}>
+      <Link href={withJobsSearch(`/applied/${job.application.id}`, jobsSearch)} className={buttonVariants()}>
         View application <ArrowRight />
       </Link>
     );
@@ -29,7 +31,7 @@ export function ApplyButton({ job }: { job: Pick<JobListItem, "id" | "applicatio
     setError(null);
     startTransition(async () => {
       const result = await applyToJob(job.id);
-      if (result.ok) router.push(`/applied/${result.data.applicationId}`);
+      if (result.ok) router.push(withJobsSearch(`/applied/${result.data.applicationId}`, jobsSearch));
       else setError(result.error);
     });
   }
